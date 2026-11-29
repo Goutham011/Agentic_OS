@@ -5,7 +5,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.agenticos.agent.utils.JsonProvider
-import com.agenticos.agent.utils.NotificationEvent
+import com.agenticos.agent.models.NotificationEvent
 import kotlinx.serialization.json.JsonPrimitive
 
 class NotificationListenerServiceImpl : NotificationListenerService() {

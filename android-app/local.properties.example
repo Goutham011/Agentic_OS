@@ -1,0 +1,8 @@
+# Android SDK location
+sdk.dir=/path/to/android/sdk
+
+# Keystore signing configuration (for release builds)
+# These values are also read from environment variables/GitHub secrets during CI
+KEYSTORE_PASSWORD=your_release_keystore_password
+KEY_PASSWORD=your_key_password
+RELEASE_KEY_ALIAS=release

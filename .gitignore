@@ -3,13 +3,53 @@
 /app/build/
 /android-app/app/build/
 /.buildozer/
-/local.properties
 
-# Keystore files & signing config
+# Local properties (contains SDK paths, API keys)
+/local.properties
+**/local.properties
+
+# Keystore files & signing config (add to secrets instead)
 /*.jks
 /*.keystore
+/release.keystore
+**/release.keystore
 /signing.properties
 /signingConfig/
+**/keys/
+
+# Release keystore - DO NOT TRACK IN GIT
+# Use GitHub Secrets instead: KEYSTORE_BASE64
+release.keystore
+
+# Coderabbit (AI code review tool)
+.coderabbit/
+**/coderabbit/
+
+# Environment secrets (CI/CD)
+.env
+.env.*
+**/.env
+
+# Gradle caches and lock files
+.gradle/
+**/gradle/**
+!**/gradle/libs/
+**/gradle.properties
+
+# Build artifacts
+*.apk
+*.aab
+*.apk.bak
+
+# IDE
+.idea/
+*.iws
+*.iml
+*.ipr
+.DS_Store
+
+# Logs
+*.log
 
 # External native build folder generated in Android Studio 
 **/libs/**/OBJDUMP
