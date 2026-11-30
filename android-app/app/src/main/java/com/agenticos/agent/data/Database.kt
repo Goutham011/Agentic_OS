@@ -134,7 +134,6 @@ abstract class AgenticDatabase : RoomDatabase() {
                 Log.e("AgenticDatabase", "Failed to create encrypted database", e)
                 // Fallback to in-memory database for testing
                 return Room.inMemoryDatabaseBuilder(context.applicationContext, AgenticDatabase::class.java)
-                    .allowMainThreadQueries()
                     .fallbackToDestructiveMigration()
                     .build()
             }

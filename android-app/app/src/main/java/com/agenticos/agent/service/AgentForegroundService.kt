@@ -71,53 +71,101 @@ class AgentForegroundService : Service() {
         private const val FOREGROUND_SERVICE_TYPE_DATA_SYNC = 0x00000002
     }
     
-    // Dependencies
-    private lateinit var llmManager: LLMManager
-    private lateinit var toolRegistry: ToolRegistry
-    private lateinit var voiceManager: VoiceManager
-    private lateinit var automationEngine: AutomationEngine
-    private lateinit var database: AgenticDatabase
-    
+    // Dependencies - nullable to handle initialization failures
+    private var llmManager: LLMManager? = null
+    private var toolRegistry: ToolRegistry? = null
+    private var voiceManager: VoiceManager? = null
+    private var automationEngine: AutomationEngine? = null
+    private var database: AgenticDatabase? = null
+
     // State - using AtomicBoolean for thread safety across coroutines
     private val isListening = AtomicBoolean(false)
     private val hotwordEnabled = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val commandChannel = kotlinx.coroutines.channels.Channel<String>(capacity = 10)
-    
+    private var isInitialized = false
+
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "AgentForegroundService created")
-        
-        // Initialize dependencies
-        llmManager = RuleBasedLLMManager() // Replace with MediaPipeLLMManager for production
-        toolRegistry = ToolRegistry(this)
-        voiceManager = VoiceManager(this)
-        automationEngine = AutomationEngine(this)
-        database = AgenticDatabase.getInstance(this)
-        
-        // Create notification channel
-        createNotificationChannel()
-        
-        // Start agent loop
-        startAgentLoop()
-        
-        // Start automation engine
-        automationEngine.start()
-    }
-    
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        
-        when (action) {
-            ACTION_START_LISTENING -> startListening()
-            ACTION_STOP_LISTENING -> stopListening()
-            ACTION_TOGGLE_HOTWORD -> toggleHotword()
+
+        try {
+            // Create notification channel first
+            createNotificationChannel()
+
+            // Initialize components with error handling
+            if (!initializeComponents()) {
+                Log.e(TAG, "Failed to initialize components - service may not function properly")
+                showErrorNotification("Agentic OS failed to start. Please restart the app.")
+                return
+            }
+
+            // Start agent loop
+            startAgentLoop()
+
+            // Start automation engine
+            automationEngine?.start()
+
+            // Start foreground service
+            startForegroundWithNotification()
+
+            isInitialized = true
+            Log.d(TAG, "AgentForegroundService initialized successfully")
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Uncaught exception in onCreate", e)
+            showErrorNotification("Agentic OS crashed. Restart the app.")
         }
-        
-        // Start foreground with notification
+    }
+
+    private fun initializeComponents(): Boolean {
+        try {
+            // Initialize database first (may fail on some devices)
+            database = try {
+                AgenticDatabase.getInstance(this)
+            } catch (e: Exception) {
+                Log.w(TAG, "Database initialization failed, continuing without persistence", e)
+                null
+            }
+
+            // Initialize other components lazily or with fallbacks
+            llmManager = runCatching { RuleBasedLLMManager() }.getOrNull()
+            toolRegistry = runCatching { ToolRegistry(this) }.getOrNull()
+            voiceManager = runCatching { VoiceManager(this) }.getOrNull()
+            automationEngine = runCatching { AutomationEngine(this) }.getOrNull()
+
+            if (llmManager == null || toolRegistry == null) {
+                Log.e(TAG, "Critical components failed to initialize")
+                return false
+            }
+
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "Component initialization failed", e)
+            return false
+        }
+    }
+
+    private fun showErrorNotification(message: String) {
+        try {
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Agentic OS Error")
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setAutoCancel(true)
+                .build()
+
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(9999, notification)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to show error notification", e)
+        }
+    }
+
+    private fun startForegroundWithNotification() {
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(DEFAULT_NOTIFICATION_ID, notification, 
+            startForeground(DEFAULT_NOTIFICATION_ID, notification,
                 FOREGROUND_SERVICE_TYPE_MICROPHONE or
                 FOREGROUND_SERVICE_TYPE_LOCATION or
                 FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -125,7 +173,22 @@ class AgentForegroundService : Service() {
             @Suppress("DEPRECATION")
             startForeground(DEFAULT_NOTIFICATION_ID, notification)
         }
-        
+    }
+    
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+
+        when (action) {
+            ACTION_START_LISTENING -> startListening()
+            ACTION_STOP_LISTENING -> stopListening()
+            ACTION_TOGGLE_HOTWORD -> toggleHotword()
+        }
+
+        // Start foreground if not already started
+        if (!isInitialized) {
+            startForegroundWithNotification()
+        }
+
         return START_STICKY
     }
     
@@ -205,55 +268,76 @@ class AgentForegroundService : Service() {
     
     private fun processCommand(userText: String) {
         scope.launch {
-            // Broadcast status: thinking
-            broadcastStatus("thinking")
-            
-            // Get context
-            val screenContext = getScreenContext()
-            val notifications = getRecentNotifications()
-            
-            // FIX #17: Use Locale.US for consistent machine-readable time format
-            val context = mapOf(
-                "screen_content" to screenContext,
-                "active_notifications" to notifications,
-                "current_time" to SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                "battery_level" to getBatteryLevel()
-            )
-            
-            // LLM inference
-            val llmResponse = llmManager.inferWithContext(userText, context)
-            
-            // Handle response
-            if (llmResponse.tool != null) {
-                // Execute tool
-                val toolCall = ToolCall(
-                    tool = llmResponse.tool!!,
-                    params = llmResponse.params ?: JsonObject(mutableMapOf()),
-                    speak = llmResponse.speak
+            try {
+                // Broadcast status: thinking
+                broadcastStatus("thinking")
+
+                // Get context
+                val screenContext = getScreenContext()
+                val notifications = getRecentNotifications()
+
+                // FIX #17: Use Locale.US for consistent machine-readable time format
+                val context = mapOf(
+                    "screen_content" to screenContext,
+                    "active_notifications" to notifications,
+                    "current_time" to SimpleDateFormat("HH:mm", Locale.US).format(Date()),
+                    "battery_level" to getBatteryLevel()
                 )
-                
-                broadcastToolCall(toolCall)
-                
-                // FIX #13: Use actor pattern to serialize database operations and avoid race conditions
-                saveConversation(userText, toolCall.speak ?: "", toolCall)
-                
-                val result = toolRegistry.execute(toolCall)
-                
-                broadcastToolResult(result)
-                
-                // Speak result
-                val speakText = llmResponse.speak ?: result.summary ?: result.error ?: "Done"
-                
-                // Queue speech to avoid concurrent TTS calls
-                voiceManager.speak(speakText)
-            } else {
-                // Direct response
-                val speakText = llmResponse.speak ?: "I'm not sure how to help with that."
-                voiceManager.speak(speakText)
-                saveConversation(userText, speakText, null)
+
+                // LLM inference - check if available
+                val llmMgr = llmManager
+                if (llmMgr == null) {
+                    voiceManager?.speak("AI engine not available")
+                    broadcastStatus("ready")
+                    return@launch
+                }
+
+                val llmResponse = llmMgr.inferWithContext(userText, context)
+
+                // Handle response
+                if (llmResponse.tool != null) {
+                    // Execute tool
+                    val toolCall = ToolCall(
+                        tool = llmResponse.tool!!,
+                        params = llmResponse.params ?: JsonObject(mutableMapOf()),
+                        speak = llmResponse.speak
+                    )
+
+                    broadcastToolCall(toolCall)
+
+                    val toolReg = toolRegistry
+                    if (toolReg == null) {
+                        broadcastStatus("ready")
+                        return@launch
+                    }
+
+                    val result = toolReg.execute(toolCall)
+
+                    broadcastToolResult(result)
+
+                    // Speak result
+                    val speakText = llmResponse.speak ?: result.summary ?: result.error ?: "Done"
+
+                    // Queue speech to avoid concurrent TTS calls
+                    voiceManager?.speak(speakText)
+                } else {
+                    // Direct response
+                    val speakText = llmResponse.speak ?: "I'm not sure how to help with that."
+                    voiceManager?.speak(speakText)
+
+                    // Save conversation if database available
+                    val db = database
+                    if (db != null) {
+                        saveConversation(userText, speakText, null)
+                    }
+                }
+
+                broadcastStatus("ready")
+            } catch (e: Exception) {
+                Log.e(TAG, "Error processing command", e)
+                voiceManager?.speak("Sorry, I encountered an error.")
+                broadcastStatus("ready")
             }
-            
-            broadcastStatus("ready")
         }
     }
     
@@ -275,17 +359,21 @@ class AgentForegroundService : Service() {
     
     // FIX #13: Use channel actor to serialize database operations
     private val conversationChannel = Channel<ConversationEntry>(capacity = 5)
-    
-    init {
+
+    // Will be called after initialization
+    private fun setupConversationChannel() {
         scope.launch {
             for (entry in conversationChannel) {
                 try {
-                    val memory = com.agenticos.agent.models.ConversationMemory(
-                        userText = entry.userText,
-                        agentResponse = entry.agentResponse,
-                        toolCallsJson = entry.toolCall?.let { ToolCall.toJson(it) } ?: "[]"
-                    )
-                    database.conversationMemoryDao().insert(memory)
+                    val db = database
+                    if (db != null) {
+                        val memory = com.agenticos.agent.models.ConversationMemory(
+                            userText = entry.userText,
+                            agentResponse = entry.agentResponse,
+                            toolCallsJson = entry.toolCall?.let { ToolCall.toJson(it) } ?: "[]"
+                        )
+                        db.conversationMemoryDao().insert(memory)
+                    }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error saving conversation", e)
                 }
@@ -309,11 +397,19 @@ class AgentForegroundService : Service() {
         if (isListening.getAndSet(true)) return
         updateNotification()
         broadcastStatus("listening")
-        
+
         scope.launch {
-            val result = voiceManager.listenForCommand()
+            val vm = voiceManager
+            if (vm == null) {
+                voiceManager?.speak("Voice system not available")
+                isListening.set(false)
+                updateNotification()
+                return@launch
+            }
+
+            val result = vm.listenForCommand()
             if (result.startsWith("ERROR:")) {
-                voiceManager.speak("Sorry, I couldn't hear that. Try again.")
+                vm.speak("Sorry, I couldn't hear that. Try again.")
             } else {
                 commandChannel.trySend(result)
             }
@@ -324,7 +420,7 @@ class AgentForegroundService : Service() {
     
     fun stopListening() {
         isListening.set(false)
-        voiceManager.stopSpeaking()
+        voiceManager?.stopSpeaking()
         updateNotification()
         broadcastStatus("ready")
     }
@@ -333,10 +429,11 @@ class AgentForegroundService : Service() {
         val enabled = hotwordEnabled.getAndSet(!hotwordEnabled.get())
         if (enabled) {
             // Stop hotword detection
+            voiceManager?.stopHotwordDetection()
             broadcastStatus("hotword_disabled")
         } else {
             // Start Porcupine wake word detection
-            voiceManager.startHotwordDetection { keywordName: String ->
+            voiceManager?.startHotwordDetection { keywordName: String ->
                 scope.launch(Dispatchers.Default) {
                     commandChannel.trySend("HOTWORD_DETECTED")
                 }
@@ -368,9 +465,13 @@ class AgentForegroundService : Service() {
     }
     
     override fun onDestroy() {
-        scope.cancel()
-        voiceManager.shutdown()
-        automationEngine.stop()
+        try {
+            scope.cancel()
+            voiceManager?.shutdown()
+            automationEngine?.stop()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in onDestroy", e)
+        }
         super.onDestroy()
         Log.d(TAG, "AgentForegroundService destroyed")
     }

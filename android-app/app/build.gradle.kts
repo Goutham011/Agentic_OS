@@ -28,8 +28,10 @@ android {
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("release.keystore")
+            @Suppress("HardcodedCredentials")
             storePassword = (findProperty("KEYSTORE_PASSWORD") as? String) ?: System.getenv("KEYSTORE_PASSWORD") ?: ""
             keyAlias = (findProperty("RELEASE_KEY_ALIAS") as? String) ?: "release"
+            @Suppress("HardcodedCredentials")
             keyPassword = (findProperty("KEY_PASSWORD") as? String) ?: System.getenv("KEY_PASSWORD") ?: ""
         }
     }

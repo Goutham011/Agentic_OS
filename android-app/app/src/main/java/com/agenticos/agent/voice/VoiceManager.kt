@@ -140,6 +140,11 @@ class VoiceManager(private val context: Context) {
     fun startHotwordDetection(onHotword: (String) -> Unit) {
         // TODO: Integrate Porcupine wake word engine for production
     }
+
+    /** Stop continuous hotword detection */
+    fun stopHotwordDetection() {
+        // TODO: Stop Porcupine wake word detection
+    }
     
     /** Speak text (queued) */
     fun speak(text: String) {
