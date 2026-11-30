@@ -39,18 +39,17 @@ jobs:
           api-level: 34
           build-tools: 34.0.0
 
-      - name: Decode keystore
+      - name: Decode keystore from GitHub Secrets
         if: env.KEYSTORE_BASE64 != ''
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
-        working-directory: ./android-app
+        working-directory: .
 
       - name: Load keystore secrets
         run: |
           echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
           echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> $GITHUB_ENV
           echo "RELEASE_KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> $GITHUB_ENV
-        working-directory: ./android-app
         if: secrets.KEYSTORE_PASSWORD != ''
         continue-on-error: true
 
@@ -69,11 +68,12 @@ jobs:
             TAG_NAME="${{ inputs.version }}"
           fi
           echo "Building APK for tag: $TAG_NAME"
+          cp release.keystore android-app/
+          cd android-app
           ./gradlew assembleRelease \
             -PversionName="${TAG_NAME#v}" \
             --no-daemon \
             --stacktrace
-        working-directory: ./android-app
 
       - name: Find APK
         id: find-apk
@@ -86,7 +86,6 @@ jobs:
           fi
           echo "APK_PATH=$APK_PATH" >> $GITHUB_OUTPUT
           echo "APK_SIZE=$(stat -c%s $APK_PATH)" >> $GITHUB_OUTPUT
-        working-directory: ./android-app
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
