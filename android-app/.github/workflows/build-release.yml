@@ -5,20 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version tag (e.g., v1.0.0)'
-        required: true
-        default: 'v1.0.0'
-
-env:
-  ANDROID_SDK_ROOT: ${{ steps.setup-android.outputs.android-sdk-root }}
-  JAVA_HOME: /usr/lib/jvm/java-17-openjdk
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout code
@@ -33,129 +24,53 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        id: setup-android
         uses: android-actions/setup-android@v3
         with:
           api-level: 34
           build-tools: 34.0.0
 
       - name: Decode keystore from GitHub Secrets
+        if: secrets.KEYSTORE_BASE64 != ''
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
-          echo "Keystore decoded successfully"
-          ls -la release.keystore
-        if: secrets.KEYSTORE_BASE64 != ''
+          echo "Keystore decoded: $(ls -la release.keystore)"
 
-      - name: Verify secrets
+      - name: Set up signing props
+        if: secrets.KEYSTORE_PASSWORD != ''
         run: |
-          echo "KEYSTORE_PASSWORD is set: ${KEYSTORE_PASSWORD:+yes}"
-          echo "KEY_PASSWORD is set: ${KEY_PASSWORD:+yes}"
-          echo "RELEASE_KEY_ALIAS: ${RELEASE_KEY_ALIAS:-release}"
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> local.properties
+          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> local.properties
+          echo "RELEASE_KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> local.properties
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-
-      - name: Clean
-        run: ./gradlew clean --no-daemon
-
-      - name: Assemble Release APK
+      - name: Build release APK
         run: |
-          TAG_NAME=${{ github.ref_name }}
-          echo "Building APK for tag: $TAG_NAME"
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          VERSION="${{ github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "Building for tag: ${{ github.ref_name }} (version: $VERSION)"
+          ./gradlew assembleRelease \
+            -PversionName="$VERSION" \
+            --no-daemon \
+            --stacktrace
 
-      - name: List build outputs
+      - name: Show build outputs
         run: |
-          echo "Checking release build output..."
+          echo "=== Release output ==="
           ls -la app/build/outputs/apk/release/ 2>/dev/null || echo "Release dir not found"
-          find app/build -name "*.apk" -type f || echo "No APKs found in build"
+          echo "=== All APKs ==="
+          find app/build -name "*.apk" -type f || echo "No APKs found"
 
-      - name: Find APK
-        id: find-apk
-        run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" -type f 2>/dev/null | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "Checking for APK files..."
-            ls -laR app/build/outputs/ 2>/dev/null || echo "No outputs found"
-            find . -name "*.apk" -type f 2>/dev/null || echo "No APK in repo"
-            exit 1
-          fi
-          echo "APK_PATH=$APK_PATH" >> $GITHUB_OUTPUT
-          echo "APK_SIZE=$(stat -c%s $APK_PATH 2>/dev/null || echo 0)" >> $GITHUB_OUTPUT
-
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: agentic-os-release-apk
-          path: ${{ steps.find-apk.outputs.APK_PATH }}
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 30
+        if: always()
 
-      - name: Find APK
-        id: find-apk
-        run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" -type f 2>/dev/null | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "Checking for APK files..."
-            ls -laR app/build/outputs/ 2>/dev/null || echo "No outputs found"
-            find . -name "*.apk" -type f 2>/dev/null || echo "No APK in repo"
-            exit 1
-          fi
-          echo "APK_PATH=$APK_PATH" >> $GITHUB_OUTPUT
-          echo "APK_SIZE=$(stat -c%s $APK_PATH 2>/dev/null || echo 0)" >> $GITHUB_OUTPUT
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: agentic-os-release-apk
-          path: ${{ steps.find-apk.outputs.APK_PATH }}
-          retention-days: 30
-
-      - name: Generate Release Notes
-        id: release-notes
-        run: |
-          TAG_NAME=${{ github.ref_name }}
-          if [ -z "$TAG_NAME" ]; then
-            TAG_NAME="${{ inputs.version }}"
-          fi
-
-          echo "## Agentic OS $TAG_NAME - Release" > notes.md
-          echo "" >> notes.md
-          echo "### Security Improvements" >> notes.md
-          echo "- Removed hardcoded keystore passwords" >> notes.md
-          echo "- Secure database passphrase derivation" >> notes.md
-          echo "" >> notes.md
-          echo "### Build Infrastructure" >> notes.md
-          echo "- GitHub Actions CI/CD workflow" >> notes.md
-          echo "- Comprehensive ProGuard rules" >> notes.md
-          echo "- Automated APK signing" >> notes.md
-          echo "" >> notes.md
-          echo "**APK Size:** $(numfmt --to=iec ${{ steps.find-apk.outputs.APK_SIZE }})" >> notes.md
-
-          cat notes.md
-          echo "NOTES<<EOF" >> $GITHUB_OUTPUT
-          cat notes.md >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          name: Agentic OS ${{ github.ref_name }}
-          body: ${{ steps.release-notes.outputs.NOTES }}
-          files: ${{ steps.find-apk.outputs.APK_PATH }}
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  verify:
+  release:
     runs-on: ubuntu-latest
     needs: build
-    if: always()
+    if: startsWith(github.ref, 'refs/tags/')
 
     steps:
       - name: Download APK
@@ -164,12 +79,36 @@ jobs:
           name: agentic-os-release-apk
           path: apk/
 
-      - name: Verify APK exists
+      - name: Find APK file
+        id: find-apk
         run: |
-          if [ -f "apk/agentic-os-release-apk/*.apk" ]; then
-            echo "APK successfully built!"
-            ls -la apk/agentic-os-release-apk/
-          else
-            echo "APK not found!"
+          APK=$(find apk -name "*.apk" -type f | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No APK found in artifact"
             exit 1
           fi
+          echo "APK=$APK" >> $GITHUB_OUTPUT
+          echo "SIZE=$(stat -c%s $APK)" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Agentic OS ${{ github.ref_name }}
+          body: |
+            ## Agentic OS ${{ github.ref_name }} - Release
+
+            ### 🔒 Security Improvements
+            - Removed hardcoded keystore passwords
+            - SQLCipher passphrase derived from Android ID + SecureRandom
+
+            ### ⚙️ Build Infrastructure
+            - GitHub Actions CI/CD workflow
+            - Comprehensive ProGuard rules for release optimization
+
+            ### 📦 APK Details
+            - Size: ${{ steps.find-apk.outputs.SIZE }} bytes
+          files: ${{ steps.find-apk.outputs.APK }}
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
