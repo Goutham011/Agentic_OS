@@ -103,7 +103,11 @@ class AutomationEngine(private val context: Context) {
         }
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            // API 34+: system broadcasts (BOOT_COMPLETED, MY_PACKAGE_REPLACED,
+            // PHONE_STATE, SCREEN_ON/OFF, CONNECTIVITY_CHANGE) are delivered only
+            // to exported receivers. They are protected broadcasts, so
+            // third-party apps cannot forge them.
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("DEPRECATED_API_USAGE")
             context.registerReceiver(receiver, filter)

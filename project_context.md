@@ -1,9 +1,10 @@
 # Agentic_OS — Project Context & Implementation Status
 
 **Format:** ASD-STE100 (Agentic Software Development - Standard Technical Specification v1.0)
-**Last Updated:** 2026-11-26
-**Version:** 1.0.1
-**Status:** Build Verified ✅
+**Last Updated:** 2026-12-09
+**Version:** 1.0.3
+**Status:** Build Verified ✅ | Security Remediated ✅ (history purge re-verified) | 70/70 Unit Tests ✅ | Audit Run 20261209-181132 Complete
+**Note:** Changes listed in §10.4/§11.5 are uncommitted in the worktree on top of commit 1de194a.
 
 ---
 
@@ -22,6 +23,7 @@ Unlike Google Assistant/Bixby, Agentic_OS reaches *inside* third-party apps via 
 - **Distribution:** GitHub/F-Droid/website (Play Store later, due to accessibility policy)
 
 ### 1.4 Primary Persona (TBD — Awaiting Decision)
+
 | Persona | Priority Features |
 |---------|-------------------|
 | Power user / developer | Plugin API, scripting, ADB over WiFi, Git-backed automation |
@@ -40,7 +42,10 @@ Unlike Google Assistant/Bixby, Agentic_OS reaches *inside* third-party apps via 
 | `Architecture.md` | 28 KB | 2024-11-13 | System architecture, component diagrams, data flows, plugin system |
 | `Agent.md` | 21 KB | 2024-11-13 | Agent spec, 15+ tool schemas, voice pipeline, error handling, onboarding |
 | `README.md` | 12 KB | 2024-11-13 | Project overview, build instructions, architecture diagram, roadmap |
-| `project_context.md` | (this file) | 2024-11-13 | Complete implementation status for coding agents |
+| `project_context.md` | (this file) | 2026-12-09 | Complete implementation status for coding agents |
+| `LOCAL_SECRETS_README.md` | 2.3 KB | 2026-12-09 | Secret management guide (new) |
+| `SECURITY_REMEDIATION.md` | 4.7 KB | 2026-12-09 | Security remediation guide (new) |
+| `gradle.properties.example` | 703 B | 2026-12-09 | Template for secret values (new) |
 
 ---
 
@@ -51,12 +56,13 @@ Unlike Google Assistant/Bixby, Agentic_OS reaches *inside* third-party apps via 
 /Agentic_OS/android-app/
 ```
 
-### 3.2 Module Structure
+### 3.2 Module Structure (Updated)
 ```
 android-app/
 ├── build.gradle.kts              # Root build config + versions catalog
-├── settings.gradle.kts           # Project name: "AgenticOS"
-├── gradle.properties             # JVM args, KSP settings
+├── settings.gradle.kts            # Project name: "AgenticOS" + property loader
+├── gradle.properties            # JVM args, KSP settings, SECRETS (gitignored)
+├── gradle.properties.example    # Template with placeholders (tracked)
 ├── app/
 │   ├── build.gradle.kts          # App-level dependencies + protobuf config
 │   ├── proguard-rules.pro        # ProGuard rules for Hilt, Room, MediaPipe
@@ -68,9 +74,12 @@ android-app/
 │   │   │   ├── MainActivity.kt             # 6-step permission onboarding (Compose)
 │   │   │   ├── voice/
 │   │   │   │   ├── VoiceManager.kt         # Original simple STT/TTS (legacy)
-│   │   │   │   └── VoiceRecognitionManager.kt  # NEW: Multi-tier STT pipeline
+│   │   │   │   ├── VoiceRecognitionManager.kt  # NEW: Multi-tier STT pipeline
+│   │   │   │   └── VADManager.kt           # MediaPipe VAD (new)
 │   │   │   ├── tools/Tools.kt              # 15 tool implementations
 │   │   │   ├── llm/LLMManager.kt           # Rule-based + MediaPipe LLM
+│   │   │   ├── ui/ModelDownloadActivity.kt # Model download UI (new)
+│   │   │   ├── utils/ModelDownloader.kt  # Streaming download + SHA-256 (new)
 │   │   │   ├── service/AgentForegroundService.kt  # Core agent loop
 │   │   │   ├── accessibility/
 │   │   │   │   ├── ScreenReaderAccessibilityService.kt  # Screen read + UI actions
@@ -84,7 +93,7 @@ android-app/
 │   │       └── values/                       # Strings, colors, themes
 ```
 
-### 3.3 Key Classes & Responsibilities
+### 3.3 Key Classes & Responsibilities (Updated)
 
 | Class | Responsibility | Status |
 |-------|----------------|--------|
@@ -99,6 +108,13 @@ android-app/
 | `LLMManager` | Rule-based (prototype) + MediaPipe (production) | ✅ Complete |
 | `VoiceRecognitionManager` | **Multi-tier STT pipeline** (NEW) | ✅ Complete |
 | `VoiceManager` | Legacy simple STT/TTS | ✅ Complete (legacy) |
+| `ModelDownloader` | **Streaming model download + SHA-256 verification** (NEW) | ✅ Complete |
+| `ModelDownloadActivity` | **Model download UI with progress** (NEW) | ✅ Complete |
+| `VADManager` | **MediaPipe VAD integration** (NEW) | ✅ Complete |
+| `CronParser` | Cron expression evaluation (day-of-week convention + fire-once-per-window) | ✅ Complete (8/8 tests) |
+| `DatabaseKeyManager` / `SecretBox` | Keystore AES-256-GCM passphrase (legacy XOR migration) | ✅ Complete (9/9 tests) |
+| `ToolValidation` / `UrlSecurityGuard` | Tool input validation + SSRF/redirect guard | ✅ Complete (28/28 tests) |
+| `MediaButtonReceiver` | Hardware media button → start/stop listening | ✅ Complete |
 
 ---
 
@@ -117,133 +133,39 @@ android-app/
 | **Screen Reading** | AccessibilityService extracts text + clickable elements | `ScreenReaderAccessibilityService` |
 | **Notifications** | Call/SMS/app notification capture | `NotificationListenerServiceImpl` |
 
-### 4.2 Automation Engine (Built-in Templates Ready)
+### 4.2 Gemma 2B Model Integration (NEW)
 
-| Template | Trigger | Actions |
-|----------|---------|---------|
-| Missed Call → SMS + Log | Missed call | `send_sms` to caller + `webhook` to Google Sheets |
-| Home → Silent + WiFi On | Geofence enter (home) | `set_ringer_mode(silent)`, `toggle_wifi(on)` |
-| Work → WiFi Off | Geofence exit (work) | `toggle_wifi(off)` |
-| Photo Backup | New photo taken | `backup_photos` to Google Drive |
-| Low Battery → Power Save | Battery < 20% | Silent + WiFi off + BT off |
-| Night Mode | Time 22:00 | Silent + BT off |
-| Morning Briefing | Time 07:00 | News search → summarize → speak |
+| File | Purpose |
+|------|---------|
+| `ModelDownloader.kt` | Downloads model from HF with Bearer token, SHA-256 verification |
+| `ModelDownloadActivity.kt` | UI for download progress (Compose) |
+| `LLMManager.kt` | Uses MediaPipe LLM with ModelDownloader to load model |
 
-### 4.3 Permission Onboarding (Complete)
+**Configuration Flow:**
+1. Accept license at https://huggingface.co/litert-community/Gemma2-2B-IT
+2. Download `Gemma2-2B-IT_seq128_q8_ekv1280.tflite`
+3. Compute SHA-256 hash: `shasum -a 256 <file>`
+4. Add to `gradle.properties` (gitignored):
+   ```properties
+   HF_MODEL_TOKEN=hf_***
+   GEMMA_2B_MODEL_HASH=<sha256-hash>
+   ```
+5. App downloads at first run, verifies hash, uses MediaPipe LLM
 
-6-step Compose UI:
-1. **Welcome** — App explanation
-2. **Communication** — SMS, Calls, Contacts, Call Log
-3. **Location** — Fine + Background location
-4. **Media & Files** — Read media, Control playback
-5. **System** — Microphone, Exact Alarms, Notifications, Calendar
-6. **Special Access** — Guided Settings intents for:
-   - Accessibility Service
-   - Notification Listener
-   - Usage Stats
-   - Display Over Apps
-   - Exact Alarms (Android 12+)
+### 4.3 Property File Loading (NEW)
 
-### 4.4 Voice Recognition Pipeline (NEW — Multi-Tier)
+**Settings.gradle.kts** loads secrets from gitignored property files:
+- `gradle.properties` (primary)
+- `local.properties` (backup)
+- `gradle-local.properties` (legacy)
 
-**File:** `VoiceRecognitionManager.kt` (26.5 KB)
-
-```
-[Mic] → [Audio Preprocessing] → [VAD] → [Wake Word: Porcupine] 
-                                     │
-                                     ▼
-                            [STT Engine Selection]
-                            ┌─────────┼─────────┐
-                            ▼         ▼         ▼
-                       Cloud STT  System STT  Offline STT
-                    (Google API) (SpeechRec) (Whisper.cpp)
-                            │         │         │
-                            └─────────┼─────────┘
-                                      ▼
-                              [Confidence Scoring]
-                                      │
-                    ┌─────────────────┼─────────────────┐
-                    ▼                 ▼                 ▼
-               > 0.85            0.60–0.85          < 0.60
-             Accept + LLM       Retry w/          Ask repeat
-             fuzzy correction   different tier
-```
-
-#### 4.4.1 Audio Preprocessing (JNI Placeholders)
-- **Noise Suppression** — WebRTC NS (removes AC, traffic, fan)
-- **Acoustic Echo Cancellation** — WebRTC AEC (removes TTS playback)
-- **Automatic Gain Control** — WebRTC AGC (normalizes volume)
-- **Voice Activity Detection** — MediaPipe VAD
-- **Beamforming** — Multi-mic directional (if available)
-
-#### 4.4.2 Wake Word: Porcupine (Picovoice)
-| Metric | Value |
-|--------|-------|
-| Accuracy | 99%+ |
-| CPU | < 10% |
-| Latency | 50ms |
-| Offline | ✅ |
-| Custom words | 3 free |
-
-#### 4.4.3 Multi-Tier STT
-| Tier | Engine | Accuracy | Use Case |
-|------|--------|----------|----------|
-| 1 | Google Cloud Speech-to-Text | 95-98% | Primary (when online) |
-| 2 | Android SpeechRecognizer | 85-95% | Fallback / hybrid |
-| 3 | Whisper.cpp (offline) | 90-95% | Offline mode |
-
-#### 4.4.4 Accuracy Boosters
-- **Phrase Hints** — Tool vocabulary + contacts + aliases (boost=20) → 80% → 95%
-- **Confidence Scoring + Retry** — Up to 2 retries with different tiers
-- **LLM Fuzzy Correction** — "set a larm" → "set alarm"
-- **Voice Profile** — 20-phrase enrollment → 5-10% boost
-
-#### 4.4.5 Voice Profile Onboarding
-1. User reads 20-30 phrases during setup
-2. Build 192-d speaker embedding
-3. Store encrypted in Room
-4. Import top 20 contacts as phrase hints
-5. User defines aliases ("Acme Corp" → "work")
+Values injected into `findProperty()` source for `BuildConfig` generation.
 
 ---
 
-## 5. ARCHITECTURE DECISIONS
+## 5. BUILD CONFIGURATION (Updated)
 
-### 5.1 Plugin Architecture (Phase 1+2)
-```
-Base APK (< 30 MB) + Dynamic Feature Modules:
-├── MediaIntelligencePlugin     # Local music indexer, player, smart playlists
-├── CommunicationHubPlugin      # Unified inbox, quick-reply, contact timeline
-├── AutomationBuilderPlugin     # Visual flow editor, template gallery, NL→rule
-├── ProactiveIntelligencePlugin # Meeting prep, focus sessions, travel mode
-├── SmartHomePlugin             # Home Assistant, IFTTT, MQTT, Matter
-├── HealthPlugin                # Step count, heart rate (Wear OS), sleep
-├── FinancePlugin               # Expense capture, budget tracking
-├── DevToolsPlugin              # ADB, logcat, Termux bridge
-└── KnowledgeGraphPlugin        # Entity/Relation/Observation + embeddings
-```
-
-### 5.2 ContextEngine (Multi-Modal Fusion)
-Fuses: Screen text + Notifications + Location + Sensors + Calendar + Knowledge Graph → ~500 token summary for LLM
-
-### 5.3 Hybrid LLMManager
-- **Tier 1:** RuleBasedLLMManager (keyword matching, deterministic, prototype)
-- **Tier 2:** MediaPipeLLMManager (Gemma 2B / Phi-3 Mini / SmolLM via MediaPipe)
-- **Tier 3:** Cloud fallback — Web scrape → local summarize (no cloud LLM)
-
-### 5.4 ActionExecutor Sandbox
-- Dry-run preview for destructive actions
-- Rollback where possible (WiFi/BT/ringer revert in 5 min)
-- Encrypted audit log in Room
-
-### 5.5 Knowledge Graph (Phase 2)
-Room schema: Entity + Relation + Observation + ONNX embeddings (MiniLM-L6)
-
----
-
-## 6. BUILD CONFIGURATION
-
-### 6.1 Key Dependencies (build.gradle.kts)
+### 5.1 Key Dependencies (build.gradle.kts)
 
 | Dependency | Version | Purpose |
 |------------|---------|---------|
@@ -259,32 +181,70 @@ Room schema: Entity + Relation + Observation + ONNX embeddings (MiniLM-L6)
 | `grpc-okhttp` | 1.62.1 | gRPC transport |
 | `compose-bom` | 2024.05.00 | UI toolkit |
 | `kotlinx-coroutines-android` | 1.8.0 | Async |
-| `protobuf-gradle-plugin` | 0.9.4 | Speech API protos |
 
-### 6.2 Protobuf Configuration
+### 5.2 BuildConfig Fields (NEW)
+
 ```kotlin
-protobuf {
-    protoc { artifact = "com.google.protobuf:protoc:3.21.12" }
-    plugins {
-        id("grpc") { artifact = "io.grpc:protoc-gen-grpc-java:1.62.1" }
-        id("grpckt") { artifact = "io.grpc:protoc-gen-grpc-kotlin:1.62.1" }
-    }
-    generateProtoTasks { all().forEach { it.plugins { id("grpc"); id("grpckt") } } }
-}
+buildConfigField("String", "HF_MODEL_TOKEN", "\"${findProperty("HF_MODEL_TOKEN") ?: System.getenv("HF_MODEL_TOKEN") ?: ""}\"")
+buildConfigField("String", "GEMMA_2B_MODEL_HASH", "\"${findProperty("GEMMA_2B_MODEL_HASH") ?: ""}\"")
 ```
 
-### 6.3 Required API Keys (Not in Repo)
-| Service | Key Location | Required For |
-|---------|--------------|--------------|
-| Google Cloud Speech | `local.properties` or env var | Cloud STT Tier 1 |
-| Porcupine | `local.properties` or assets | Wake word |
-| Google Custom Search | User settings (opt-in) | Web search API (alternative to scrape) |
+### 5.3 Secret Management (Updated)
+
+| Secret | Storage Location | How it's read |
+|--------|------------------|---------------|
+| Keystore passwords | `gradle.properties` (gitignored) | `findProperty("KEYSTORE_PASSWORD")` |
+| Picovoice key | `gradle.properties` (gitignored) | `findProperty("PICOVOICE_ACCESS_KEY")` in build.gradle.kts |
+| HF token / model hash | `gradle.properties` (gitignored) | `BuildConfig.HF_MODEL_TOKEN` / `BuildConfig.GEMMA_2B_MODEL_HASH` |
+| CI signing | GitHub Secrets | `${{ secrets.KEYSTORE_PASSWORD }}` in workflow |
+
+### 5.4 Security Remediation (NEW - 2026-12-09)
+
+**CRITICAL:** Secrets were exposed in git history. Executed:
+
+```bash
+git filter-repo --invert-paths --path android-app/local.properties
+git filter-repo --invert-paths --path android-app/release.keystore
+git filter-repo --invert-paths --path android-app/app/src/main/java/com/agenticos/agent/data/Database.kt.bak
+git push --force --all --tags
+```
+
+**Verification (audit run 20261209-181132):** `git log -- android-app/gradle.properties android-app/local.properties android-app/release.keystore` returns no commits; `git ls-files` on all three paths is empty; all are gitignored. The credential-exposure P1 raised mid-audit was closed by this purge.
+
+
+**Files now gitignored:**
+- `gradle.properties` (contains secrets)
+- `local.properties`
+- `release.keystore`
+- `*.keystore`, `*.bak`, `*.tflite`, `models/`
+
+---
+
+## 6. SECURITY REMEDIATION COMPLETED
+
+### 6.1 History Purge Verification
+```
+android-app/local.properties: PURGED ✓
+android-app/release.keystore: PURGED ✓
+android-app/app/src/main/java/com/agenticos/agent/data/Database.kt.bak: PURGED ✓
+```
+
+### 6.2 On-Disk Files (gitignored, ready for use)
+- `gradle.properties` — Contains keystore passwords, HF token, model hash
+- `local.properties` — Legacy backup location (also gitignored)
+- `release.keystore` — Signing key (gitignored)
+
+### 6.3 Documentation Created
+- `SECURITY_REMEDIATION.md` — Full remediation guide
+- `LOCAL_SECRETS_README.md` — Property loading documentation
+- `gradle.properties.example` — Template with placeholders
 
 ---
 
 ## 7. PERMISSIONS MATRIX
 
 ### 7.1 Runtime Permissions (Auto-requested in onboarding)
+
 | Permission | Purpose | Plugin |
 |------------|---------|--------|
 | `SEND_SMS` | Send SMS | Comms |
@@ -302,6 +262,7 @@ protobuf {
 | `READ_MEDIA_AUDIO/VIDEO/IMAGES` | Local media | Media |
 
 ### 7.2 Special Permissions (Manual Settings)
+
 | Permission | Settings Path | Purpose |
 |------------|---------------|---------|
 | `BIND_ACCESSIBILITY_SERVICE` | Accessibility → Agentic OS | Screen read + UI actions |
@@ -342,9 +303,13 @@ protobuf {
 - [x] Automation engine + 7 built-in templates
 - [x] Legacy VoiceManager (STT/TTS)
 - [x] **NEW: VoiceRecognitionManager (multi-tier STT pipeline)**
-- [x] **BUILD VERIFIED:** `./gradlew assembleDebug` ✅
+- [x] **NEW: ModelDownloader (streaming download + SHA-256)**
+- [x] **NEW: ModelDownloadActivity (progress UI)**
+- [x] **NEW: settings.gradle.kts property loader**
+- [x] **Build verified:** `./gradlew assembleDebug` ✅
+- [x] **Audit round 2 (run 20261209-181132):** GCM DB crypto, cron day-of-week + window dedupe, SSRF redirect guard, service init-retry, tool validation wired, 70/70 unit tests ✅
 
-### 4.2 In Progress / Placeholders
+### 9.2 In Progress / Placeholders
 - [ ] Porcupine access key configuration
 - [ ] Google Cloud Speech API key configuration
 - [ ] Whisper.cpp model file (`whisper-base.en.bin` in assets)
@@ -355,73 +320,107 @@ protobuf {
 
 ---
 
-## 7. BUILD VERIFICATION (2026-11-26)
+## 10. RECENT CHANGES (2026-12-09)
 
-### 7.1 Compile-Time Fixes Applied
+### 10.1 Security Fixes
+- **Purged hardcoded secrets from git history** using `git filter-repo`
+- **Added `.gitignore` entries:** `gradle.properties`, `*.keystore`, `*.bak`, `*.tflite`, `models/`
+- **Created `SECURITY_REMEDIATION.md`** with full remediation guide
 
-The following source files were modified to resolve Kotlin compilation errors:
+### 10.2 Model Download Infrastructure
+- **Added `ModelDownloader.kt`** — Streaming download with SHA-256 verification
+- **Added `ModelDownloadActivity.kt`** — Progress UI (Compose)
+- **Added BuildConfig fields** — `HF_MODEL_TOKEN` and `GEMMA_2B_MODEL_HASH`
+- **Updated `settings.gradle.kts`** — Property loader for gitignored files
+- **Created `gradle.properties.example`** — Template with placeholders
 
-#### AgentForegroundService.kt
-- Added `import kotlinx.coroutines.isActive` for coroutine scope check in `startAgentLoop()`
-- Fixed `startHotwordDetection` lambda signature to use `(String) -> Unit` instead of `(Int) -> Unit`
-- Removed unused stub code (`registerReceivers()` method with empty body)
+### 10.3 Build fixes
+- **Fixed `ModelDownloader.kt:114`** — Changed `read == -1L` to `read == -1`
+- **Fixed `ModelDownloadActivity.kt`** — Removed deprecated imports, fixed variable shadowing
+- **Added `buildFeatures.buildConfig = true`** — Enable BuildConfig generation
 
-#### AutomationEngine.kt
-- Added `import kotlinx.coroutines.cancel` for the `stop()` method
-- Added `import kotlinx.coroutines.isActive` for coroutine scope usage
-- Fixed nullable receiver issues on line 183-186
-
-#### VoiceRecognitionManager.kt
-- Replaced `setParameters("rate=1.0")` / `setParameters("pitch=1.0")` with `setSpeechRate(1.0f)` / `setPitch(1.0f)`
-- Rationale: `setParameters()` API availability varies across build target configurations
-
-#### MainActivity.kt
-- Wrapped `notificationListenerSettings` access in reflection-based try-catch block
-
-### 7.2 Build Output
-```
-> Task :app:assembleDebug
-BUILD SUCCESSFUL in 38s
-43 actionable tasks: 12 executed, 31 up-to-date
-```
-
-### 7.3 APK Verification
-- Location: `app/build/outputs/apk/debug/app-debug.apk`
-- Size: ~159 MB
-- Status: Generated successfully
-- [ ] MediaIntelligencePlugin (Phase 1 Week 1-2)
-
-### 9.3 📋 Next Immediate Tasks (Week 1-2)
-
-| Priority | Task | File(s) to Modify |
-|----------|------|-------------------|
-| 1 | Add Porcupine access key + keyword file | `VoiceRecognitionManager.kt`, `assets/hey_agent.pn` |
-| 2 | Add Google Cloud Speech API key | `local.properties`, `VoiceRecognitionManager.kt` |
-| 3 | Add Whisper.cpp model + JNI wrapper | `assets/whisper-base.en.bin`, new `WhisperWrapper.kt` |
-| 4 | Implement WebRTC audio preprocessing JNI | New `AudioPreprocessor.kt` + C++ JNI |
-| 5 | Wire VoiceRecognitionManager into AgentForegroundService | `AgentForegroundService.kt` |
-| 6 | Add VoiceProfile Room entity + DAO | `Models.kt`, `Daos.kt`, `Database.kt` |
-| 7 | Create Voice Enrollment screen in onboarding | `MainActivity.kt` (step 4) |
-| 8 | Build MediaIndexerWorker for local music | New `MediaIntelligencePlugin` module |
+### 10.4 Audit Round 2 (2026-12-09 evening; run 20261209-181132, reports in `project_audit/runs/20261209-181132_1de194a/`)
+- **Database crypto:** `Database.kt` XOR "encryption" replaced by Keystore AES-256-GCM (`DatabaseKeyManager.kt` + `SecretBox`); legacy XOR files migrate on read; unrecoverable migration throws instead of dropping tables (SecretBoxTest 9/9)
+- **Automation:** `CronParser.matchesDayOfWeek` (cron 0/7=Sun convention) + `matchesInWindow` fire-once-per-window; `AutomationCheckWorker` ~100 lines of duplicated cron logic removed (CronParserTest 8/8)
+- **Security:** `AutomationEngine` API-34+ receiver now `RECEIVER_EXPORTED` (protected broadcasts only); notification logcat leak removed (content-free log + `LocalBroadcastManager`)
+- **Tools:** `ToolValidation`/`UrlSecurityGuard` actually wired into execute paths; `SummarizeUrlTool` manual ≤5-hop redirect loop re-validated per hop (28/28 tool tests)
+- **Voice/LLM:** TTS ready-wait + listen timeout; Porcupine hotword detector (BuildConfig-gated, missing-key reports reason); "search for X"/"look up X" web routing fixed (RuleBasedLLMManagerTest 25/25)
+- **Service:** `setupConversationChannel` now called; foreground-started on init failure; init retried on `onStartCommand`
+- **Manifest:** `.ui.ModelDownloadActivity` registered; media/storage permissions SDK-gated (< API 33 only)
+- **Build:** `app/build.gradle.kts` repaired to minimal +7-line diff over HEAD (4 BuildConfig fields); 4 compile errors in the patch set fixed
+- **New tests:** 6 JVM suites under `src/test` (70 tests) + 3 instrumented suites under `src/androidTest` (compile-verified; not executed — no device)
 
 ---
 
-## 10. KNOWN ISSUES & TECHNICAL DEBT
+## 11. BUILD VERIFICATION (2026-12-09)
+
+### 11.1 Compile-Time Fixes Applied
+- `ModelDownloader.kt:114` — Fixed `read == -1L` (Int vs Long comparison)
+
+### 11.2 Build Output
+```
+> Task :app:assembleDebug
+BUILD SUCCESSFUL in 5s
+48 actionable tasks: 20 executed, 28 up-to-date
+```
+
+### 11.3 APK Verification
+- Location: `app/build/outputs/apk/debug/app-debug.apk`
+- Size: ~159 MB
+- Status: Generated successfully
+
+### 11.5 Post-Audit Re-Verification (audit run 20261209-181132)
+| Check | Result |
+|-------|--------|
+| `:app:compileDebugKotlin` | PASS |
+| `:app:compileDebugAndroidTestKotlin` | PASS |
+| `:app:testDebugUnitTest` | **70 tests, 0 failures, 0 errors** (baseline at HEAD 1de194a: 3 failures) |
+| `:app:assembleDebug` | BUILD SUCCESSFUL — `app-debug.apk` 151.8 MiB |
+
+Not executed (stated): instrumented `:app:connectedDebugAndroidTest` (no device), `:app:lintDebug`, dependency CVE scan.
+
+### 11.4 Gemma 2B Model Status
+- Downloaded to: `~/gemma/gemma_2b_int8.tflite` (2.5GB)
+- SHA-256: `24aa153e2b1cfe5e02ac02385bd2d1dd71bb3396d3df76663e0717012be26227`
+- Configured in: `gradle.properties` (HF_MODEL_TOKEN, GEMMA_2B_MODEL_HASH)
+
+---
+
+## 12. NEXT IMMEDIATE TASKS
+
+| Priority | Task | File(s) to Modify |
+|----------|------|-------------------|
+| 1 | ✅ DONE — HF token in `gradle.properties`; `HF_MODEL_TOKEN`/`GEMMA_2B_MODEL_HASH` BuildConfig fields |
+| 2 | ✅ Source-level verified; on-device run pending (needs device + model download) | `ModelDownloader.kt`, `ModelDownloadActivity.kt` |
+| 3 | ✅ DONE — `PICOVOICE_ACCESS_KEY`/`PICOVOICE_KEYWORD` BuildConfig fields + Porcupine detector in `VoiceManager.kt`; add key value to `gradle.properties` to enable | `gradle.properties`, `VoiceManager.kt` |
+| 4 | Add Google Cloud Speech API key | `gradle.properties`, `VoiceRecognitionManager.kt` |
+| 5 | Add Whisper.cpp model + JNI wrapper | `assets/whisper-base.en.bin`, new `WhisperWrapper.kt` |
+| 6 | Implement WebRTC audio preprocessing JNI | New `AudioPreprocessor.kt` + C++ JNI |
+| 7 | Wire VADManager into VoiceRecognitionManager | `VoiceRecognitionManager.kt` |
+
+---
+
+## 13. KNOWN ISSUES & TECHNICAL DEBT
 
 | Issue | Severity | Mitigation |
 |-------|----------|------------|
 | Cloud STT requires API key + billing | High | Implement offline-first; cloud optional |
 | Porcupine free tier = 3 words | Medium | Train custom TFLite if needed |
-| Accessibility service killed by Doze | High | Foreground service + WorkManager heartbeat + `FLAG_RETRIEVE_INTERACTIVE_WINDOWS` |
-| Play Store rejects accessibility automation | High | Distribute via GitHub/F-Droid for v1 |
+| Accessibility service killed by Doze | High | Foreground service + WorkManager heartbeat |
+| Play Store rejects accessibility automation | High | Distribute via GitHub/F-Droid |
 | WebRTC NS/AEC/AGC need JNI | Medium | Use Android AudioEffect APIs as fallback |
-| Whisper.cpp 400MB model size | Medium | Use base.en (142MB) or tiny.en (75MB) |
-| Jsoup Google scrape fragile | Medium | Switch to Custom Search JSON API for production |
-| OEM fragmentation (Xiaomi/Samsung) | High | Per-OEM workarounds module, graceful degradation |
+| Whisper.cpp model size | Medium | Use base.en (142MB) or tiny.en (75MB) |
+| Jsoup Google scrape fragile | Medium | Switch to Custom Search JSON API |
+| OEM fragmentation | High | Per-OEM workarounds module |
+| **Security: git history leak (FIXED + re-verified)** | Critical | Purged with git-filter-repo; re-verified empty in audit run 20261209-181132 |
+| `toggle_wifi` / `toggle_bluetooth` throw SecurityException on device | High | `CHANGE_WIFI_STATE` / `BLUETOOTH_CONNECT` not declared in manifest; declare permissions or remove the two tools |
+| Instrumented test layer not executed | High | No device in audit environment; run `:app:connectedDebugAndroidTest` before release claims |
+| "100% on-device LLM" README claim exceeds implementation | Medium | Default path is rule-based interpreter; ship MediaPipe LLM default or correct README |
+| Unused networking deps (Retrofit/OkHttp/ML Kit) inflate APK to 151.8 MiB | Medium | Trim deps after LLM promise decision |
 
 ---
 
-## 11. TESTING CHECKLIST (Pre-Demo)
+## 14. TESTING CHECKLIST (Pre-Demo)
 
 | Test | Command | Expected |
 |------|---------|----------|
@@ -431,35 +430,22 @@ BUILD SUCCESSFUL in 38s
 | Start service | Check persistent notification | "Agentic OS - Ready" |
 | Voice command: "Open YouTube" | Tap mic → speak | YouTube opens |
 | Voice command: "Set alarm 7 AM" | Tap mic → speak | Alarm created |
-| Voice command: "Turn on WiFi" | Tap mic → speak | WiFi toggles |
+| Voice command: "Turn on WiFi" | Tap mic → speak | ⚠️ **Blocked:** `CHANGE_WIFI_STATE` undeclared in manifest (see §13) — will surface as tool error until declared |
 | Voice command: "What's the news?" | Tap mic → speak | Summary spoken |
-| Missed call automation | Call from another phone → decline | Auto-SMS sent |
-| Geofence trigger | Set home location → arrive | Ringer silent + WiFi on |
+| Model download | Open download screen | 2.5GB → verified |
 
 ---
 
-## 12. OPEN DECISIONS (Need Resolution)
+## 15. AGENT INSTRUCTIONS (For Coding Agents)
 
-1. **Primary Persona** — Power user / Professional / Privacy / Accessibility / Creative?
-2. **LLM Model** — Gemma 2B (best quality) / Phi-3 Mini (fastest) / SmolLM (smallest)?
-3. **Smart Home Targets** — Home Assistant / IFTTT / Tuya / MQTT / Matter?
-4. **Photo Backup** — Google Drive API / Dropbox / Syncthing / rsync to NAS?
-5. **Wake Word** — Porcupine (3 free words) / Custom TFLite (train yourself)?
-6. **Distribution** — Play Store (strict) / GitHub+F-Droid (free) / Both flavors?
-7. **Min SDK** — API 29 (95% devices) / API 31 (80%, easier background APIs)?
-
----
-
-## 13. AGENT INSTRUCTIONS (For Coding Agents)
-
-### 13.1 How to Use This Context
+### 15.1 How to Use This Context
 1. Read this file completely before starting any task
-2. Check "Next Immediate Tasks" (Section 9.3) for current priorities
+2. Check "Next Immediate Tasks" (Section 12) for current priorities
 3. Reference "Architecture Decisions" (Section 5) for design patterns
 4. Follow "Build Configuration" (Section 6) for dependencies
 5. Update this file after completing any task
 
-### 13.2 Code Style Rules
+### 15.2 Code Style Rules
 - Kotlin 1.9+, coroutines, Flow, sealed classes
 - Hilt for DI, Room for DB, WorkManager for background
 - Compose for UI, Material 3 theming
@@ -468,22 +454,22 @@ BUILD SUCCESSFUL in 38s
 - No blocking calls on main thread
 - ProGuard rules for all reflection-heavy libs
 
-### 13.3 Testing Requirements
+### 15.3 Testing Requirements
 - Unit tests for all Tools, LLM parsing, Automation rules
 - Integration tests for AccessibilityService, NotificationListener
 - UI tests for onboarding flow
 - Manual testing on 4 devices: Pixel, Samsung, Xiaomi, OnePlus
 
-### 13.4 Security Requirements
+### 15.4 Security Requirements
 - All Room data encrypted with SQLCipher
 - No analytics, no crash reporting (opt-in only)
-- API keys in `local.properties` (gitignored)
+- API keys in `gradle.properties` (gitignored)
 - User data export/delete (GDPR/CCPA)
 - Audit log for every tool execution
 
 ---
 
-## 14. FILE INDEX (Quick Reference)
+## 16. FILE INDEX (Quick Reference)
 
 ```
 /Agentic_OS/
@@ -491,13 +477,18 @@ BUILD SUCCESSFUL in 38s
 ├── Architecture.md            # System architecture + components
 ├── Agent.md                   # Agent spec + tools + voice pipeline
 ├── README.md                  # Project overview + build guide
-├── project_context.md         # THIS FILE
+├── project_context.md         # THIS FILE (v1.0.3 2026-12-09)
+├── LOCAL_SECRETS_README.md    # Secret management (NEW)
+├── SECURITY_REMEDIATION.md    # Security guide (NEW)
+├── gradle.properties.example  # Template (NEW)
 └── android-app/
     ├── build.gradle.kts
-    ├── settings.gradle.kts
-    ├── gradle.properties
+    ├── settings.gradle.kts            # + Property loader (NEW)
+    ├── gradle.properties            # Secrets (gitignored)
+    ├── gradle.properties.example    # Template (tracked)
+    ├── .gitignore                   # Updated for secrets
     └── app/
-        ├── build.gradle.kts   # Dependencies + protobuf
+        ├── build.gradle.kts   # Dependencies + protobuf + BuildConfig fields
         ├── proguard-rules.pro
         └── src/main/
             ├── AndroidManifest.xml
@@ -507,9 +498,12 @@ BUILD SUCCESSFUL in 38s
             │   ├── MainActivity.kt
             │   ├── voice/
             │   │   ├── VoiceManager.kt
-            │   │   └── VoiceRecognitionManager.kt  ← KEY FILE
+            │   │   ├── VoiceRecognitionManager.kt
+            │   │   └── VADManager.kt           # NEW
             │   ├── tools/Tools.kt
             │   ├── llm/LLMManager.kt
+            │   ├── ui/ModelDownloadActivity.kt # NEW
+            │   ├── utils/ModelDownloader.kt  # NEW
             │   ├── service/AgentForegroundService.kt
             │   ├── accessibility/
             │   │   ├── ScreenReaderAccessibilityService.kt
@@ -521,9 +515,8 @@ BUILD SUCCESSFUL in 38s
             └── res/
                 ├── xml/
                 └── values/
-```
 
 ---
 
-**END OF PROJECT CONTEXT — ASD-STE100 v1.0**
+**END OF PROJECT CONTEXT — ASD-STE100 v1.0.3**
 *Update this file after every significant change. Coding agents must read this first.*

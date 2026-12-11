@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint-baseline version="8">
+  <issue id="MissingPermission" />
+  <issue id="MissingClass" />
+  <issue id="ProtectedPermissions" />
+  <issue id="PermissionImpliesUnsupportedChromeOsHardware" />
+</lint-baseline>

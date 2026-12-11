@@ -31,8 +31,14 @@ class ScreenReaderAccessibilityService : AccessibilityService() {
         // Notification timeout in milliseconds
         private const val NOTIFICATION_TIMEOUT_MS = 100
         
-        fun getLatestContent(): ScreenContent? = contentQueue.lastOrNull()
-        fun getAllContent(): List<ScreenContent> = contentQueue.toList()
+        @Synchronized fun getLatestContent(): ScreenContent? = contentQueue.lastOrNull()
+        @Synchronized fun getAllContent(): List<ScreenContent> = contentQueue.toList()
+        @Synchronized fun enqueue(content: ScreenContent) {
+            contentQueue.addLast(content)
+            while (contentQueue.size > MAX_QUEUE_SIZE) {
+                contentQueue.removeFirst()
+            }
+        }
     }
     
     private var lastPackageName = ""
@@ -60,11 +66,9 @@ class ScreenReaderAccessibilityService : AccessibilityService() {
             }
             
             content?.let { screenContent ->
-                // Queue the content
-                contentQueue.addLast(screenContent)
-                while (contentQueue.size > MAX_QUEUE_SIZE) {
-                    contentQueue.removeFirst()
-                }
+                // Queue the content (synchronized: writes happen on the
+                // accessibility binder thread, reads from other threads)
+                enqueue(screenContent)
                 
                 // Broadcast to agent
                 broadcastScreenChange(screenContent)

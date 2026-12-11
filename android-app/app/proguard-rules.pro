@@ -27,11 +27,11 @@
 -dontwarn kotlinx.serialization.**
 
 # Keep Hilt generated classes
--keep class **\$HiltModules { *; }
--keep class **\$GeneratedDependency { *; }
+-keep class **$HiltModules { *; }
+-keep class **$GeneratedDependency { *; }
 -keep class dagger.hilt.** { *; }
--keep class **\$HiltViewModel { *; }
--keep class **\$Inject { *; }
+-keep class **$HiltViewModel { *; }
+-keep class **$Inject { *; }
 -dontwarn dagger.hilt.**
 
 # Keep Parcelable/Serializable classes
@@ -78,7 +78,7 @@
 
 # Keep Porcupine classes
 -keep class ai.picovoice.** { *; }
--dontwarn ai.picoviece.**
+-dontwarn ai.picovoice.**
 
 # Keep Jsoup classes
 -keep class org.jsoup.** { *; }

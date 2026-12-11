@@ -35,7 +35,7 @@
     <string name="onboarding_special_title">Special Access</string>
     <string name="onboarding_special_desc">Required for screen reading, auto-reply, and notification monitoring for accessibility assistance.</string>
     <string name="onboarding_ready_title">All Set</string>
-    <string name="onboarding_ready_desc">Agentic OS is ready. Tap the mic button or say &quot;Hey Agent&quot; to start.</string>
+    <string name="onboarding_ready_desc">Agentic OS is ready. Tap the mic button or say the wake word to start.</string>
     
     <!-- Status -->
     <string name="status_listening">Listening…</string>

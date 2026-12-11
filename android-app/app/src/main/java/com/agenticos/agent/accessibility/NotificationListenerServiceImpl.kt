@@ -4,6 +4,7 @@ import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.agenticos.agent.utils.JsonProvider
 import com.agenticos.agent.models.NotificationEvent
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,7 +59,7 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
             putExtra("title", title)
             putExtra("text", text)
         }
-        sendBroadcast(intent)
+        LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
         
         // Also try to get phone number from incoming call
         val phoneNumber = sbn.notification.extras.getString("android.telephony.extra.EXTRA_PHONE_NUMBER")
@@ -66,9 +67,9 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
             val callIntent = Intent("com.agenticos.agent.CALL_DETECTED").apply {
                 putExtra("phone_number", phoneNumber)
             }
-            sendBroadcast(callIntent)
+            LocalBroadcastManager.getInstance(this).sendBroadcast(callIntent)
         }
         
-        Log.d(TAG, "Notification from $packageName: $title - $text")
+        Log.d(TAG, "Notification received from $packageName")
     }
 }

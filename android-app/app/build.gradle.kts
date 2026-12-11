@@ -18,6 +18,11 @@ android {
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // BuildConfig fields for model configuration
+        buildConfigField("String", "GEMMA_2B_MODEL_HASH", "\"${findProperty("GEMMA_2B_MODEL_HASH") ?: ""}\"")
+        buildConfigField("String", "PICOVOICE_ACCESS_KEY", "\"${findProperty("PICOVOICE_ACCESS_KEY") ?: System.getenv("PICOVOICE_ACCESS_KEY") ?: ""}\"")
+        buildConfigField("String", "PICOVOICE_KEYWORD", "\"${findProperty("PICOVOICE_KEYWORD") ?: "jarvis"}\"")
+
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments += mapOf("room.schemaLocation" to "$projectDir/schemas")
@@ -62,6 +67,7 @@ android {
         compose = true
         viewBinding = true
         dataBinding = true
+        buildConfig = true
     }
 
     composeOptions {

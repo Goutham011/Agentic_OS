@@ -12,6 +12,8 @@ import com.agenticos.agent.models.ToolCall
 import com.agenticos.agent.models.ToolResult
 import com.agenticos.agent.automation.AutomationTrigger
 import com.agenticos.agent.utils.JsonProvider
+import com.agenticos.agent.utils.ToolValidation
+import com.agenticos.agent.utils.UrlSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -86,7 +88,9 @@ class SendSmsTool(private val context: Context) : BaseTool(
     requiredPermissions = listOf("android.permission.SEND_SMS")
 ) {
     override suspend fun doExecute(params: Map<String, String>): ToolResult {
-        val phone = params["phone_number"] ?: return ToolResult(name, false, error = "phone_number required")
+        val rawPhone = params["phone_number"] ?: return ToolResult(name, false, error = "phone_number required")
+        val phone = ToolValidation.sanitizePhone(rawPhone)
+        if (!ToolValidation.isValidPhone(phone)) return ToolResult(name, false, error = "Invalid phone number")
         val message = params["message"] ?: return ToolResult(name, false, error = "message required")
         try {
             SmsManager.getDefault().sendTextMessage(phone, null, message, null, null)
@@ -105,7 +109,7 @@ class ReadSmsTool(private val context: Context) : BaseTool(
     requiredPermissions = listOf("android.permission.READ_SMS")
 ) {
     override suspend fun doExecute(params: Map<String, String>): ToolResult {
-        val limit = params["limit"]?.toIntOrNull() ?: 10
+        val limit = ToolValidation.coerceSmsLimit(params["limit"])
         val cursor = context.contentResolver.query(
             Uri.parse("content://sms/inbox"),
             arrayOf("_id", "address", "body", "date", "read"),
@@ -135,7 +139,9 @@ class MakeCallTool(private val context: Context) : BaseTool(
     requiredPermissions = listOf("android.permission.CALL_PHONE")
 ) {
     override suspend fun doExecute(params: Map<String, String>): ToolResult {
-        val phone = params["phone_number"] ?: return ToolResult(name, false, error = "phone_number required")
+        val rawPhone = params["phone_number"] ?: return ToolResult(name, false, error = "phone_number required")
+        val phone = ToolValidation.sanitizePhone(rawPhone)
+        if (!ToolValidation.isValidPhone(phone)) return ToolResult(name, false, error = "Invalid phone number")
         val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$phone")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         return ToolResult(name, true, summary = "Calling $phone")
@@ -154,6 +160,8 @@ class SetAlarmTool(private val context: Context) : BaseTool(
         if (parts.size != 2) return ToolResult(name, false, error = "Invalid time format")
         val hour = parts[0].toIntOrNull() ?: return ToolResult(name, false, error = "Invalid hour")
         val minute = parts[1].toIntOrNull() ?: return ToolResult(name, false, error = "Invalid minute")
+        if (hour !in 0..23) return ToolResult(name, false, error = "Invalid hour (must be 0-23)")
+        if (minute !in 0..59) return ToolResult(name, false, error = "Invalid minute (must be 0-59)")
         
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour)
@@ -249,7 +257,7 @@ class WebSearchTool(private val context: Context) : BaseTool(
 ) {
     override suspend fun doExecute(params: Map<String, String>): ToolResult {
         val query = params["query"] ?: return ToolResult(name, false, error = "query required")
-        val numResults = params["num_results"]?.toIntOrNull() ?: 5
+        val numResults = (params["num_results"]?.toIntOrNull() ?: 5).coerceIn(1, 20)
         
         return withContext(Dispatchers.IO) {
             try {
@@ -322,10 +330,35 @@ class SummarizeUrlTool(private val context: Context) : BaseTool(
         
         return withContext(Dispatchers.IO) {
             try {
-                val doc = org.jsoup.Jsoup.connect(url)
+                if (UrlSecurityGuard.isBlockedUrl(url)) {
+                    return@withContext ToolResult(name, false, error = "Blocked: URL is not allowed (internal host or non-http scheme)")
+                }
+
+                var response = org.jsoup.Jsoup.connect(url)
                     .userAgent("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
                     .timeout(10000)
-                    .get()
+                    .followRedirects(false)
+                    .execute()
+                var doc = response.parse()
+                var hops = 0
+                while (response.statusCode() in 300..399 && hops < 5) {
+                    val location = response.header("Location")
+                    if (location.isBlank()) break
+                    val nextUrl = java.net.URI(response.url().toString()).resolve(location).toString()
+                    if (UrlSecurityGuard.isBlockedUrl(nextUrl)) {
+                        return@withContext ToolResult(name, false, error = "Blocked: redirect target is not allowed")
+                    }
+                    response = org.jsoup.Jsoup.connect(nextUrl)
+                        .userAgent("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
+                        .timeout(10000)
+                        .followRedirects(false)
+                        .execute()
+                    doc = response.parse()
+                    hops++
+                }
+                if (response.statusCode() >= 400) {
+                    return@withContext ToolResult(name, false, error = "Fetch failed: HTTP ${response.statusCode()}")
+                }
                 
                 val text = doc.body()?.text() ?: doc.text()
                 val summary = if (text.length > maxLength) text.substring(0, maxLength) + "..." else text

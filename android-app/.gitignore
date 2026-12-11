@@ -1,0 +1,43 @@
+# Build artifacts
+app/build/
+build/
+.gradle/
+
+# Android build caches (nested)
+**.gradle/
+**/build/
+
+# IDE
+*.DS_Store
+.idea/
+*.iml
+.coderabbit/
+
+# Android SDK paths
+local.properties
+
+# Gradle / signing property files (may contain real passwords or tokens)
+gradle.properties
+gradle-local.properties
+**/gradle.properties
+**/gradle-local.properties
+
+# Keystores / signing material (keep in a secret store, never commit)
+release.keystore
+*.keystore
+*.jks
+keys/
+
+# Environment secrets (CI/CD)
+.env
+.env.*
+
+# Backup / temp
+*.bak
+*.tmp
+
+# HuggingFace model downloads (large + the token is not a secret, but keep out)
+models/
+*.tflite
+*.litertlm
+*.task

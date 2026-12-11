@@ -1,10 +1,14 @@
 package com.agenticos.agent
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import kotlin.collections.buildList
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -24,7 +28,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
@@ -37,6 +43,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +61,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.agenticos.agent.models.ToolCall
+import com.agenticos.agent.tools.Tool
+import com.agenticos.agent.models.ToolResult
+import com.agenticos.agent.service.AgentForegroundService
+import com.agenticos.agent.utils.JsonProvider
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -80,13 +93,24 @@ class MainActivity : ComponentActivity() {
         Manifest.permission.ACCESS_BACKGROUND_LOCATION
     )
     
-    private val mediaPermissions = arrayOf(
-        Manifest.permission.READ_EXTERNAL_STORAGE,
-        Manifest.permission.WRITE_EXTERNAL_STORAGE,
-        Manifest.permission.MEDIA_CONTENT_CONTROL
-    )
+    // Legacy storage permissions only mean anything on API < 33; on newer
+    // devices they are auto-denied, so request them there only.
+    private val mediaPermissions: Array<String> = buildList {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.MEDIA_CONTENT_CONTROL)
+        }
+    }.toTypedArray()
     
     private val systemPermissions = arrayOf(
+        Manifest.permission.CHANGE_WIFI_STATE,
+        Manifest.permission.ACCESS_WIFI_STATE,
+        Manifest.permission.BLUETOOTH_ADMIN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.ACCESS_NOTIFICATION_POLICY,
         Manifest.permission.RECORD_AUDIO,
         Manifest.permission.CAMERA,
         Manifest.permission.POST_NOTIFICATIONS,
@@ -114,6 +138,59 @@ class MainActivity : ComponentActivity() {
     private var currentStep by mutableStateOf(0)
     private var permissionStates by mutableStateOf<Map<String, Boolean>>(emptyMap())
     private var isChecking by mutableStateOf(false)
+
+    // Post-onboarding home screen state
+    private var setupCompleted by mutableStateOf(false)
+    private var agentStatus by mutableStateOf("idle")
+    private var hotwordOn by mutableStateOf(false)
+    private var lastResponse by mutableStateOf("")
+    private var pendingToolCall by mutableStateOf<com.agenticos.agent.models.ToolCall?>(null)
+    private var awaitingConfirmation by mutableStateOf(false)
+
+    private val lbm by lazy { LocalBroadcastManager.getInstance(this) }
+
+    // Receives status/response broadcasts from AgentForegroundService so the
+    // home screen reflects what the background agent is doing.
+    private val serviceStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                AgentForegroundService.BROADCAST_STATUS -> {
+                    val status = intent.getStringExtra(AgentForegroundService.EXTRA_STATUS) ?: "idle"
+                    agentStatus = status
+                    when (status) {
+                        "hotword_enabled" -> hotwordOn = true
+                        "hotword_disabled" -> hotwordOn = false
+                    }
+                }
+                AgentForegroundService.BROADCAST_AGENT_RESPONSE -> {
+                    lastResponse = intent.getStringExtra(AgentForegroundService.EXTRA_SPEAK_TEXT) ?: ""
+                }
+                AgentForegroundService.BROADCAST_TOOL_CALL -> {
+                    val json = intent.getStringExtra(AgentForegroundService.EXTRA_TOOL_CALL)
+                    if (!json.isNullOrBlank()) {
+                        runCatching {
+                            pendingToolCall = JsonProvider.json.decodeFromString(ToolCall.serializer(), json)
+                            // requiresConfirmation is broadcast by the service alongside the tool call
+                            awaitingConfirmation = intent.getBooleanExtra(AgentForegroundService.EXTRA_CONFIRM_REQUIRED, false)
+                        }
+                    }
+                }
+                AgentForegroundService.BROADCAST_TOOL_RESULT -> {
+                    val json = intent.getStringExtra(AgentForegroundService.EXTRA_TOOL_RESULT)
+                    if (!json.isNullOrBlank()) {
+                        runCatching {
+                            val result = JsonProvider.json.decodeFromString(ToolResult.serializer(), json)
+                            lastResponse = if (result.success) {
+                                result.summary ?: "Done (${result.tool})"
+                            } else {
+                                "Failed: ${result.error ?: result.tool}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     
     private val steps = listOf(
         OnboardingStep(0, "welcome", "Welcome", "Welcome to Agentic OS\nYour personal phone assistant that runs entirely on-device.\nLet's set up permissions so I can help you.", Icons.Default.Mic),
@@ -122,11 +199,22 @@ class MainActivity : ComponentActivity() {
         OnboardingStep(3, "media", "Media & Files", "Photos, Music & Backups\nPlay music, backup photos automatically, and control media playback.", Icons.Default.Photo),
         OnboardingStep(4, "system", "System", "Alarms, WiFi, Bluetooth & More\nSet alarms, toggle system settings, get notifications, and use voice commands.", Icons.Default.Settings),
         OnboardingStep(5, "special", "Special Access", "Accessibility & Notifications\nRequired for screen reading, auto-reply, and notification monitoring.\nThese need manual enable in Settings.", Icons.Default.Lock),
-        OnboardingStep(6, "ready", "Ready", "You're All Set!\nAgentic OS is ready.\nTap the mic button or say \"Hey Agent\" to start.", Icons.Default.CheckCircle)
+        OnboardingStep(6, "ready", "Ready", "You're All Set!\nAgentic OS is ready.\nTap the mic button or say the wake word to start.", Icons.Default.CheckCircle)
     )
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        setupCompleted = getSharedPreferences("agentic_os", Context.MODE_PRIVATE)
+            .getBoolean("setup_completed", false)
+
+        val filter = IntentFilter().apply {
+            addAction(AgentForegroundService.BROADCAST_STATUS)
+            addAction(AgentForegroundService.BROADCAST_AGENT_RESPONSE)
+            addAction(AgentForegroundService.BROADCAST_TOOL_RESULT)
+        }
+        lbm.registerReceiver(serviceStatusReceiver, filter)
+
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme()
@@ -138,10 +226,27 @@ class MainActivity : ComponentActivity() {
                     Scaffold(
                         topBar = {
                             TopAppBar(
-                                title = { Text("Agentic OS Setup") }
+                                title = { Text(if (setupCompleted) "Agentic OS" else "Agentic OS Setup") }
                             )
                         }
                     ) { padding ->
+                        if (setupCompleted) {
+                            HomeAssistantScreen(
+                                modifier = Modifier.padding(padding),
+                                agentStatus = agentStatus,
+                                hotwordOn = hotwordOn,
+                                lastResponse = lastResponse,
+                                awaitingConfirmation = awaitingConfirmation,
+                                pendingToolCall = pendingToolCall,
+                                onMic = { toggleListening() },
+                                onToggleHotword = { sendServiceAction(AgentForegroundService.ACTION_TOGGLE_HOTWORD) },
+                                onSendText = { text -> sendTextCommand(text) },
+                                onStopService = { stopAssistantService() },
+                                onRedoSetup = { resetSetup() },
+                                onConfirm = { sendServiceAction(AgentForegroundService.ACTION_CONFIRM_TOOL) },
+                                onDeny = { sendServiceAction(AgentForegroundService.ACTION_DENY_TOOL) }
+                            )
+                        } else {
                         OnboardingScreen(
                             modifier = Modifier.padding(padding),
                             currentStep = currentStep,
@@ -158,6 +263,7 @@ class MainActivity : ComponentActivity() {
                             onOpenExactAlarm = { openExactAlarmSettings() },
                             onStartAssistant = { startAssistant() }
                         )
+                        }
                     }
                 }
             }
@@ -276,16 +382,59 @@ class MainActivity : ComponentActivity() {
 
     private fun startAssistant() {
         // Start the foreground service
-        val intent = Intent(this, com.agenticos.agent.service.AgentForegroundService::class.java)
+        val intent = Intent(this, AgentForegroundService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
             startService(intent)
         }
-        
-        // Navigate to main UI (could be a different screen)
-        // For now, just finish setup
-        finish()
+
+        // Persist setup and switch to the assistant home screen instead of closing
+        getSharedPreferences("agentic_os", Context.MODE_PRIVATE)
+            .edit().putBoolean("setup_completed", true).apply()
+        agentStatus = "starting"
+        setupCompleted = true
+    }
+
+    private fun resetSetup() {
+        getSharedPreferences("agentic_os", Context.MODE_PRIVATE)
+            .edit().putBoolean("setup_completed", false).apply()
+        setupCompleted = false
+        currentStep = 0
+    }
+
+    private fun toggleListening() {
+        sendServiceAction(
+            if (agentStatus == "listening") AgentForegroundService.ACTION_STOP_LISTENING
+            else AgentForegroundService.ACTION_START_LISTENING
+        )
+    }
+
+    private fun sendServiceAction(action: String) {
+        val intent = Intent(this, AgentForegroundService::class.java).apply {
+            if (action.isNotEmpty()) setAction(action)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun sendTextCommand(text: String) {
+        if (text.isBlank()) return
+        val intent = Intent(this, AgentForegroundService::class.java)
+            .setAction(AgentForegroundService.ACTION_SUBMIT_TEXT)
+            .putExtra(AgentForegroundService.EXTRA_TEXT, text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        lastResponse = ""
+    }
+
+    private fun stopAssistantService() {
+        stopService(Intent(this, AgentForegroundService::class.java))
+        agentStatus = "stopped"
+        hotwordOn = false
+    }
+
+    override fun onDestroy() {
+        runCatching { lbm.unregisterReceiver(serviceStatusReceiver) }
+        super.onDestroy()
     }
 }
 
@@ -438,11 +587,21 @@ fun PermissionChecklist(
             Manifest.permission.ACCESS_FINE_LOCATION to "Precise Location",
             Manifest.permission.ACCESS_BACKGROUND_LOCATION to "Background Location"
         )
-        3 -> arrayOf(
-            Manifest.permission.READ_EXTERNAL_STORAGE to "Read Media",
-            Manifest.permission.MEDIA_CONTENT_CONTROL to "Control Media"
-        )
+        3 -> when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE to "Read Media",
+                Manifest.permission.MEDIA_CONTENT_CONTROL to "Control Media"
+            )
+            else -> arrayOf(
+                Manifest.permission.MEDIA_CONTENT_CONTROL to "Control Media"
+            )
+        }
         4 -> arrayOf(
+            Manifest.permission.CHANGE_WIFI_STATE to "Toggle WiFi",
+            Manifest.permission.ACCESS_WIFI_STATE to "WiFi State",
+            Manifest.permission.BLUETOOTH_ADMIN to "Bluetooth Admin",
+            Manifest.permission.BLUETOOTH_CONNECT to "Bluetooth Connect",
+            Manifest.permission.ACCESS_NOTIFICATION_POLICY to "Notification Policy",
             Manifest.permission.RECORD_AUDIO to "Microphone",
             Manifest.permission.SCHEDULE_EXACT_ALARM to "Exact Alarms",
             Manifest.permission.POST_NOTIFICATIONS to "Send Notifications"
@@ -537,3 +696,148 @@ data class SpecialItem(
     val description: String,
     val onClick: () -> Unit
 )
+
+/**
+ * Post-onboarding home screen: the mic button, wake-word toggle, text command
+ * input and live status the onboarding "ready" step promises the user.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeAssistantScreen(
+    modifier: Modifier,
+    agentStatus: String,
+    hotwordOn: Boolean,
+    lastResponse: String,
+    awaitingConfirmation: Boolean = false,
+    pendingToolCall: com.agenticos.agent.models.ToolCall? = null,
+    onMic: () -> Unit,
+    onToggleHotword: () -> Unit,
+    onSendText: (String) -> Unit,
+    onStopService: () -> Unit,
+    onRedoSetup: () -> Unit,
+    onConfirm: () -> Unit = {},
+    onDeny: () -> Unit = {}
+) {
+    var commandText by remember { mutableStateOf("") }
+
+    val listening = agentStatus == "listening"
+
+    // Confirmation dialog for tools requiring user approval
+    if (awaitingConfirmation && pendingToolCall != null) {
+        val toolName = pendingToolCall?.tool ?: "unknown"
+        val confirmTooltip = "Tool: $toolName\nTap Confirm to execute."
+        AlertDialog(
+            onDismissRequest = onDeny,
+            title = { Text("Confirm Action") },
+            text = { Text(confirmTooltip) },
+            confirmButton = {
+                TextButton(onClick = onConfirm) { Text("Confirm") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDeny) { Text("Cancel") }
+            }
+        )
+    }
+    val statusText = when (agentStatus) {
+        "listening" -> "Listening… speak your command"
+        "thinking" -> "Thinking…"
+        "stopped" -> "Assistant stopped"
+        "starting" -> "Starting the assistant…"
+        "ready" -> "Ready — tap the mic or say the wake word"
+        else -> "Connecting to the assistant…"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            statusText,
+            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                onClick = onMic,
+                shape = CircleShape,
+                color = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(120.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = if (listening) "Stop listening" else "Start listening",
+                        modifier = Modifier.size(56.dp),
+                        tint = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedButton(onClick = onToggleHotword, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Mic, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (hotwordOn) "Wake word: On" else "Wake word: Off")
+            }
+            OutlinedButton(onClick = onStopService, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Stop, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Stop")
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = commandText,
+                onValueChange = { commandText = it },
+                placeholder = { Text("Type a command…") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            FilledTonalButton(
+                onClick = { onSendText(commandText); commandText = "" },
+                enabled = commandText.isNotBlank()
+            ) {
+                Text("Send")
+            }
+        }
+
+        if (lastResponse.isNotBlank()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        "Agent",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(lastResponse, fontSize = 15.sp)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = onRedoSetup) { Text("Redo setup") }
+        }
+    }
+}

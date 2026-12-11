@@ -16,9 +16,31 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import ai.picovoice.porcupine.Porcupine
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.agenticos.agent.BuildConfig
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import java.util.Locale
 
 class VoiceManager(private val context: Context) {
+    companion object {
+        private const val TAG = "VoiceManager"
+        private const val TTS_READY_WAIT_MS = 5_000L
+        private const val COMMAND_LISTEN_TIMEOUT_MS = 30_000L
+    }
+
+    @Volatile
+    private var hotwordDetector: HotwordDetector? = null
+
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isListening = false
@@ -31,6 +53,7 @@ class VoiceManager(private val context: Context) {
     
     // TTS processor coroutine scope for proper cleanup
     private var ttsProcessorJob: Job? = null
+    private var _isTTSProcessorActive = false
     
     init {
         initTTS()
@@ -102,16 +125,24 @@ class VoiceManager(private val context: Context) {
     }
     
     private fun startTTSProcessor() {
+        _isTTSProcessorActive = true
         ttsProcessorJob = CoroutineScope(Dispatchers.IO).launch {
             for (text in ttsQueue) {
-                if (ttsReady && tts != null) {
+                if (!isActive) break
+                val readyBy = System.currentTimeMillis() + TTS_READY_WAIT_MS
+                while (isActive && !ttsReady && System.currentTimeMillis() < readyBy) {
+                    delay(50)
+                }
+                val engine = tts
+                if (engine != null && ttsReady) {
                     val utteranceId = "utterance_${System.currentTimeMillis()}"
                     val params = android.os.Bundle().apply {
                         putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
                     }
-                    tts?.speak(text, TextToSpeech.QUEUE_ADD, params, utteranceId)
+                    engine.speak(text, TextToSpeech.QUEUE_ADD, params, utteranceId)
                 }
             }
+            _isTTSProcessorActive = false
         }
     }
     
@@ -133,18 +164,68 @@ class VoiceManager(private val context: Context) {
         isListening = true
         speechRecognizer?.startListening(intent)
         
-        return@withContext recognitionChannel.receive()
+        return@withContext try {
+            withTimeout(COMMAND_LISTEN_TIMEOUT_MS) {
+                recognitionChannel.receive()
+            }
+        } catch (e: TimeoutCancellationException) {
+            "ERROR: Speech recognition timed out"
+        } finally {
+            isListening = false
+        }
     }
     
-    /** Start continuous listening for hotword (requires Porcupine or similar) */
-    fun startHotwordDetection(onHotword: (String) -> Unit) {
-        // TODO: Integrate Porcupine wake word engine for production
+    /**
+     * Start Porcupine hotword detection.
+     * Returns false and calls [onUnavailable] if unconfigured or lacking RECORD_AUDIO.
+     */
+    @Synchronized
+    fun startHotwordDetection(onHotword: (String) -> Unit, onUnavailable: (String) -> Unit = {}): Boolean {
+        if (hotwordDetector != null) return true
+        if (BuildConfig.PICOVOICE_ACCESS_KEY.isBlank()) {
+            onUnavailable("Porcupine not configured: set PICOVOICE_ACCESS_KEY in gradle.properties")
+            return false
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            onUnavailable("RECORD_AUDIO permission not granted")
+            return false
+        }
+        return try {
+            val detector = HotwordDetector(
+                context = context,
+                accessKey = BuildConfig.PICOVOICE_ACCESS_KEY,
+                keywordName = BuildConfig.PICOVOICE_KEYWORD,
+                onHotword = onHotword
+            )
+            detector.start()
+            hotwordDetector = detector
+            Log.d(TAG, "Hotword detection started")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start hotword detection", e)
+            onUnavailable("Porcupine engine failed to start: ${e.message}")
+            false
+        }
     }
 
-    /** Stop continuous hotword detection */
+    /** Stop hotword detection. */
+    @Synchronized
     fun stopHotwordDetection() {
-        // TODO: Stop Porcupine wake word detection
+        hotwordDetector?.let {
+            try {
+                it.stop()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error stopping hotword detection", e)
+            }
+        }
+        hotwordDetector = null
     }
+
+    /** Whether the Porcupine detector is currently running. */
+    @Synchronized
+    fun isHotwordActive(): Boolean = hotwordDetector != null
     
     /** Speak text (queued) */
     fun speak(text: String) {
@@ -194,76 +275,79 @@ class VoiceManager(private val context: Context) {
     }
 }
 
-// ===== PORCUPINE WAKE WORD (Production Integration) =====
-/*
-class PorcupineWakeWordDetector(
-    private val context: Context,
-    private val accessKey: String,
-    private val keywordPaths: List<String>,
-    private val onHotword: (Int) -> Unit
+
+/**
+ * Porcupine-backed hotword detector owning AudioRecord and thread.
+ */
+private class HotwordDetector(
+    context: Context,
+    accessKey: String,
+    private val keywordName: String,
+    private val onHotword: (String) -> Unit
 ) {
-    private var porcupine: ai.picovoice.porcupine.Porcupine? = null
-    private var audioRecord: android.media.AudioRecord? = null
-    private var isRunning = false
-    
-    fun start() {
-        if (isRunning) return
-        
+    private val porcupine: Porcupine =
+        Porcupine.Builder()
+            .setAccessKey(accessKey)
+            .setKeyword(resolveKeyword(keywordName))
+            .setSensitivity(0.6f)
+            .build(context)
+
+    private var audioRecord: AudioRecord? = null
+    private var thread: Thread? = null
+    @Volatile
+    private var running = false
+
+    private fun resolveKeyword(name: String): Porcupine.BuiltInKeyword =
         try {
-            val builder = ai.picovoice.porcupine.Porcupine.Builder()
-                .setAccessKey(accessKey)
-                .setKeywordPaths(keywordPaths.toTypedArray())
-            
-            porcupine = builder.build(context)
-            
-            val sampleRate = porcupine?.sampleRate ?: 16000
-            val frameLength = porcupine?.frameLength ?: 512
-            
-            val bufferSize = android.media.AudioRecord.getMinBufferSize(
-                sampleRate,
-                android.media.AudioFormat.CHANNEL_IN_MONO,
-                android.media.AudioFormat.ENCODING_PCM_16BIT
-            )
-            
-            audioRecord = android.media.AudioRecord(
-                android.media.MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                android.media.AudioFormat.CHANNEL_IN_MONO,
-                android.media.AudioFormat.ENCODING_PCM_16BIT,
-                bufferSize.coerceAtLeast(frameLength * 2)
-            )
-            
-            audioRecord?.startRecording()
-            isRunning = true
-            
-            Thread { processAudio() }.start()
+            Porcupine.BuiltInKeyword.valueOf(name.trim().uppercase())
         } catch (e: Exception) {
-            e.printStackTrace()
+            Porcupine.BuiltInKeyword.JARVIS
         }
-    }
-    
-    private fun processAudio() {
-        val frameLength = porcupine?.frameLength ?: 512
-        val pcm = ShortArray(frameLength)
-        
-        while (isRunning) {
-            val read = audioRecord?.read(pcm, 0, frameLength) ?: 0
-            if (read >= frameLength) {
-                val keywordIndex = porcupine?.process(pcm) ?: -1
-                if (keywordIndex >= 0) {
-                    onHotword(keywordIndex)
+
+    fun start() {
+        val sampleRate = porcupine.sampleRate
+        val frameLength = porcupine.frameLength
+        val minBuffer = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        audioRecord = AudioRecord(
+            MediaRecorder.AudioSource.MIC,
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuffer, frameLength * 4)
+        ).apply { startRecording() }
+
+        running = true
+        thread = Thread({
+            val pcm = ShortArray(frameLength)
+            while (running) {
+                val read = audioRecord?.read(pcm, 0, pcm.size) ?: -1
+                if (read == pcm.size) {
+                    try {
+                        if (porcupine.process(pcm) >= 0) onHotword(keywordName)
+                    } catch (e: Exception) {
+                        break
+                    }
                 }
             }
-        }
+        }, "HotwordDetector").apply { start() }
     }
-    
+
     fun stop() {
-        isRunning = false
+        running = false
+        thread?.let {
+            try {
+                it.join(2_000)
+            } catch (_: InterruptedException) {
+            }
+        }
+        thread = null
         audioRecord?.stop()
         audioRecord?.release()
         audioRecord = null
-        porcupine?.delete()
-        porcupine = null
+        porcupine.delete()
     }
 }
-*/

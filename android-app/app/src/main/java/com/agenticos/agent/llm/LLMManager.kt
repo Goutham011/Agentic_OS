@@ -59,10 +59,19 @@ class RuleBasedLLMManager : LLMManager {
         // This prevents collision on multi-intent phrases like "text me weather news"
         
         // Web search / news / weather (check FIRST for multi-intent disambiguation)
-        if (containsAny(lower, listOf("weather", "news", "sports", "stock", "exchange rate", "exchange rate"))) {
+        val webQuery = when {
+            lower.startsWith("search for ") -> prompt.substring("search for ".length).trim()
+            lower.startsWith("search ") -> prompt.substring("search ".length).trim()
+            lower.startsWith("look up ") -> prompt.substring("look up ".length).trim()
+            else -> prompt
+        }
+        if (containsAny(lower, listOf("weather", "news", "sports", "stock", "exchange rate")) ||
+            containsWord(lower, "search") ||
+            containsWord(lower, "look up")
+        ) {
             return@withContext LLMResponse(
                 tool = "web_search",
-                params = jsonObjectOf("query" to prompt, "num_results" to 5),
+                params = jsonObjectOf("query" to webQuery, "num_results" to 5),
                 speak = "Searching for that...",
                 needsInternet = true
             )
@@ -71,9 +80,18 @@ class RuleBasedLLMManager : LLMManager {
         // Open app - check early
         if (containsVerb(lower, "open", "launch", "start")) {
             val appName = extractAppName(lower)
+            val pkg = resolvePackage(appName)
+            if (pkg.isEmpty()) {
+                return@withContext LLMResponse(
+                    tool = null,
+                    params = null,
+                    speak = "I do not know the package for \"$appName\". Try a common app like YouTube, Chrome, or Gmail.",
+                    needsInternet = false
+                )
+            }
             return@withContext LLMResponse(
                 tool = "open_app",
-                params = jsonObjectOf("package_name" to resolvePackage(appName)),
+                params = jsonObjectOf("package_name" to pkg),
                 speak = "Opening $appName",
                 needsInternet = false
             )
@@ -249,7 +267,7 @@ class RuleBasedLLMManager : LLMManager {
             "calendar" -> "com.google.android.calendar"
             "keep", "notes" -> "com.google.android.keep"
             "assistant" -> "com.google.android.googlequicksearchbox"
-            else -> "com.google.android.youtube" // default
+            else -> ""
         }
     }
     

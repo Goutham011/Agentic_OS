@@ -48,6 +48,10 @@ class AgentForegroundService : Service() {
         const val ACTION_START_LISTENING = "com.agenticos.agent.START_LISTENING"
         const val ACTION_STOP_LISTENING = "com.agenticos.agent.STOP_LISTENING"
         const val ACTION_TOGGLE_HOTWORD = "com.agenticos.agent.TOGGLE_HOTWORD"
+        const val ACTION_SUBMIT_TEXT = "com.agenticos.agent.SUBMIT_TEXT"
+        const val ACTION_CONFIRM_TOOL = "com.agenticos.agent.CONFIRM_TOOL"
+        const val ACTION_DENY_TOOL = "com.agenticos.agent.DENY_TOOL"
+        const val EXTRA_TEXT = "text"
         
         // Broadcast actions
         const val BROADCAST_AGENT_RESPONSE = "com.agenticos.agent.AGENT_RESPONSE"
@@ -57,18 +61,17 @@ class AgentForegroundService : Service() {
         const val EXTRA_SPEAK_TEXT = "speak_text"
         const val EXTRA_TOOL_CALL = "tool_call"
         const val EXTRA_TOOL_RESULT = "tool_result"
+        const val EXTRA_CONFIRM_REQUIRED = "confirm_required"
         const val EXTRA_STATUS = "status"
         
-        // Foreground service type flags for API 29+
+        // Foreground service type names in the manifest ("microphone|location|dataSync")
+        // are parsed by the platform into its own flag values; using the official
+        // Service constants keeps code and manifest in lockstep.
         @Suppress("DEPRECATION")
-        private const val FOREGROUND_SERVICE_TYPE_AGENT = 0x00000020
-        
-        @Suppress("DEPRECATION")
-        private const val FOREGROUND_SERVICE_TYPE_MICROPHONE = 0x00000010
-        @Suppress("DEPRECATION")
-        private const val FOREGROUND_SERVICE_TYPE_LOCATION = 0x00000008
-        @Suppress("DEPRECATION")
-        private const val FOREGROUND_SERVICE_TYPE_DATA_SYNC = 0x00000002
+        private val FGS_TYPES =
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
     }
     
     // Dependencies - nullable to handle initialization failures
@@ -85,6 +88,30 @@ class AgentForegroundService : Service() {
     private val commandChannel = kotlinx.coroutines.channels.Channel<String>(capacity = 10)
     private var isInitialized = false
 
+    // Forwards notification listener events to automation rules.
+    private val automationBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                "com.agenticos.agent.NOTIFICATION_RECEIVED" -> {
+                    val data = mapOf(
+                        "package" to (intent.getStringExtra("package") ?: ""),
+                        "title" to (intent.getStringExtra("title") ?: ""),
+                        "text" to (intent.getStringExtra("text") ?: "")
+                    )
+                    automationEngine?.triggerManually("NOTIFICATION", data)
+                }
+                "com.agenticos.agent.CALL_DETECTED" -> {
+                    val number = intent.getStringExtra("phone_number") ?: ""
+                    automationEngine?.triggerManually("MISSED_CALL", mapOf("number" to number, "state" to "missed"))
+                }
+            }
+        }
+    }
+
+    // Pending tool confirmation state
+    private var pendingToolCall: ToolCall? = null
+    private val pendingToolLock = Any()
+
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "AgentForegroundService created")
@@ -97,6 +124,7 @@ class AgentForegroundService : Service() {
             if (!initializeComponents()) {
                 Log.e(TAG, "Failed to initialize components - service may not function properly")
                 showErrorNotification("Agentic OS failed to start. Please restart the app.")
+                runCatching { startForegroundWithNotification() }
                 return
             }
 
@@ -109,12 +137,26 @@ class AgentForegroundService : Service() {
             // Start foreground service
             startForegroundWithNotification()
 
+            // Forward notification/call events from NotificationListenerServiceImpl
+            // into the automation engine (missed-call auto-reply, NOTIFICATION triggers).
+            val triggerFilter = IntentFilter().apply {
+                addAction("com.agenticos.agent.NOTIFICATION_RECEIVED")
+                addAction("com.agenticos.agent.CALL_DETECTED")
+            }
+            LocalBroadcastManager.getInstance(this).registerReceiver(automationBroadcastReceiver, triggerFilter)
+
+            // Start wake word detection so the agent can be invoked from the
+            // lock screen / background. No-op (with a log) if the Porcupine
+            // access key is not configured or RECORD_AUDIO is missing.
+            startHotwordIfIdle()
+
             isInitialized = true
             Log.d(TAG, "AgentForegroundService initialized successfully")
 
         } catch (e: Exception) {
             Log.e(TAG, "Uncaught exception in onCreate", e)
             showErrorNotification("Agentic OS crashed. Restart the app.")
+            runCatching { startForegroundWithNotification() }
         }
     }
 
@@ -138,6 +180,8 @@ class AgentForegroundService : Service() {
                 Log.e(TAG, "Critical components failed to initialize")
                 return false
             }
+
+            setupConversationChannel()
 
             return true
         } catch (e: Exception) {
@@ -165,10 +209,21 @@ class AgentForegroundService : Service() {
     private fun startForegroundWithNotification() {
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(DEFAULT_NOTIFICATION_ID, notification,
-                FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                FOREGROUND_SERVICE_TYPE_LOCATION or
-                FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            try {
+                startForeground(DEFAULT_NOTIFICATION_ID, notification, FGS_TYPES)
+            } catch (e: SecurityException) {
+                // Android 14+ blocks microphone-type FGS starts from the
+                // background (boot receiver, package-replaced, no foreground
+                // exemption). Fall back to dataSync-only, which is allowed in
+                // the background; the full mic type resumes once the user
+                // opens the app.
+                Log.w(TAG, "Mic-type FGS start blocked in background; using dataSync fallback", e)
+                startForeground(
+                    DEFAULT_NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            }
         } else {
             @Suppress("DEPRECATION")
             startForeground(DEFAULT_NOTIFICATION_ID, notification)
@@ -182,11 +237,24 @@ class AgentForegroundService : Service() {
             ACTION_START_LISTENING -> startListening()
             ACTION_STOP_LISTENING -> stopListening()
             ACTION_TOGGLE_HOTWORD -> toggleHotword()
+            ACTION_SUBMIT_TEXT -> {
+                val text = intent?.getStringExtra(EXTRA_TEXT)
+                if (!text.isNullOrBlank()) commandChannel.trySend(text)
+            }
+            ACTION_CONFIRM_TOOL -> handleConfirmTool()
+            ACTION_DENY_TOOL -> handleDenyTool()
         }
 
-        // Start foreground if not already started
+        // Enter foreground; retry initialization if it previously failed
         if (!isInitialized) {
             startForegroundWithNotification()
+            if (initializeComponents()) {
+                startAgentLoop()
+                automationEngine?.start()
+                startHotwordIfIdle()
+                isInitialized = true
+                Log.i(TAG, "AgentForegroundService recovered on start command")
+            }
         }
 
         return START_STICKY
@@ -235,6 +303,17 @@ class AgentForegroundService : Service() {
                     PendingIntent.getService(
                         this, 1,
                         Intent(this, AgentForegroundService::class.java).setAction(ACTION_STOP_LISTENING),
+                        PendingIntent.FLAG_IMMUTABLE
+                    )
+                ).build()
+            )
+            .addAction(
+                NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_media_play,
+                    if (hotwordEnabled.get()) "Wake Word: On" else "Wake Word: Off",
+                    PendingIntent.getService(
+                        this, 2,
+                        Intent(this, AgentForegroundService::class.java).setAction(ACTION_TOGGLE_HOTWORD),
                         PendingIntent.FLAG_IMMUTABLE
                     )
                 ).build()
@@ -303,27 +382,40 @@ class AgentForegroundService : Service() {
                         speak = llmResponse.speak
                     )
 
-                    broadcastToolCall(toolCall)
-
+                    // Check if tool requires confirmation
                     val toolReg = toolRegistry
                     if (toolReg == null) {
                         broadcastStatus("ready")
                         return@launch
                     }
-
-                    val result = toolReg.execute(toolCall)
-
-                    broadcastToolResult(result)
-
-                    // Speak result
-                    val speakText = llmResponse.speak ?: result.summary ?: result.error ?: "Done"
-
-                    // Queue speech to avoid concurrent TTS calls
-                    voiceManager?.speak(speakText)
+                    
+                    val tool = toolReg.get(toolCall.tool)
+                    val requiresConfirm = tool?.requiresConfirmation == true
+                    
+                    if (requiresConfirm) {
+                        // Save for confirmation
+                        synchronized(pendingToolLock) {
+                            pendingToolCall = toolCall
+                        }
+                        broadcastToolCall(toolCall, requiresConfirmation = true)
+                        broadcastStatus("confirm_pending")
+                        val speakText = toolCall.speak ?: "Please confirm this action"
+                        voiceManager?.speak(speakText)
+                        broadcastAgentResponse(speakText)
+                    } else {
+                        // Execute immediately
+                        broadcastToolCall(toolCall, requiresConfirmation = false)
+                        val result = toolReg.execute(toolCall)
+                        broadcastToolResult(result)
+                        val speakText = toolCall.speak ?: result.summary ?: result.error ?: "Done"
+                        voiceManager?.speak(speakText)
+                        broadcastAgentResponse(speakText)
+                    }
                 } else {
                     // Direct response
                     val speakText = llmResponse.speak ?: "I'm not sure how to help with that."
                     voiceManager?.speak(speakText)
+                    broadcastAgentResponse(speakText)
 
                     // Save conversation if database available
                     val db = database
@@ -425,25 +517,66 @@ class AgentForegroundService : Service() {
         broadcastStatus("ready")
     }
     
+    /** Start wake word detection if it is not already running. Idempotent. */
+    private fun startHotwordIfIdle() {
+        val vm = voiceManager ?: return
+        if (vm.isHotwordActive()) {
+            hotwordEnabled.set(true)
+            return
+        }
+        val started = vm.startHotwordDetection({ keywordName: String ->
+            scope.launch(Dispatchers.Default) {
+                startListening()
+            }
+        }) { reason ->
+            Log.w(TAG, "Hotword detection unavailable: $reason")
+        }
+        hotwordEnabled.set(started)
+        if (started) broadcastStatus("hotword_enabled")
+    }
+
     fun toggleHotword() {
-        val enabled = hotwordEnabled.getAndSet(!hotwordEnabled.get())
-        if (enabled) {
-            // Stop hotword detection
-            voiceManager?.stopHotwordDetection()
+        val vm = voiceManager ?: return
+        if (vm.isHotwordActive()) {
+            vm.stopHotwordDetection()
+            hotwordEnabled.set(false)
             broadcastStatus("hotword_disabled")
         } else {
-            // Start Porcupine wake word detection
-            voiceManager?.startHotwordDetection { keywordName: String ->
-                scope.launch(Dispatchers.Default) {
-                    commandChannel.trySend("HOTWORD_DETECTED")
-                }
-            }
-            broadcastStatus("hotword_enabled")
+            startHotwordIfIdle()
         }
     }
     
     fun submitTextCommand(text: String) {
         commandChannel.trySend(text)
+    }
+
+    private fun handleConfirmTool() {
+        synchronized(pendingToolLock) {
+            val call = pendingToolCall
+            pendingToolCall = null
+            if (call != null) {
+                scope.launch {
+                    val toolReg = toolRegistry
+                    if (toolReg != null) {
+                        val result = toolReg.execute(call)
+                        broadcastToolResult(result)
+                        val speakText = call.speak ?: result.summary ?: result.error ?: "Done"
+                        voiceManager?.speak(speakText)
+                        broadcastAgentResponse(speakText)
+                    }
+                }
+            }
+        }
+        broadcastStatus("ready")
+    }
+
+    private fun handleDenyTool() {
+        synchronized(pendingToolLock) {
+            pendingToolCall = null
+        }
+        voiceManager?.speak("Cancelled")
+        broadcastAgentResponse("Cancelled")
+        broadcastStatus("ready")
     }
     
     // ===== BROADCASTS =====
@@ -453,8 +586,15 @@ class AgentForegroundService : Service() {
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
     }
     
-    private fun broadcastToolCall(call: ToolCall) {
-        val intent = Intent(BROADCAST_TOOL_CALL).putExtra(EXTRA_TOOL_CALL, ToolCall.toJson(call))
+    private fun broadcastAgentResponse(text: String) {
+        val intent = Intent(BROADCAST_AGENT_RESPONSE).putExtra(EXTRA_SPEAK_TEXT, text)
+        LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
+    }
+
+    private fun broadcastToolCall(call: ToolCall, requiresConfirmation: Boolean) {
+        val intent = Intent(BROADCAST_TOOL_CALL)
+            .putExtra(EXTRA_TOOL_CALL, ToolCall.toJson(call))
+            .putExtra(EXTRA_CONFIRM_REQUIRED, requiresConfirmation)
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
     }
     
@@ -466,6 +606,7 @@ class AgentForegroundService : Service() {
     
     override fun onDestroy() {
         try {
+            runCatching { LocalBroadcastManager.getInstance(this).unregisterReceiver(automationBroadcastReceiver) }
             scope.cancel()
             voiceManager?.shutdown()
             automationEngine?.stop()

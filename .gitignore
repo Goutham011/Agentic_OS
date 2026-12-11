@@ -25,6 +25,22 @@ release.keystore
 .coderabbit/
 **/coderabbit/
 
+# Internal agent / assistant tooling (dev-only, not for public)
+.agents/
+.hermes/
+
+# Internal dev logs and code-review reports
+TODAY_WORK.md
+**/issuetobefixed*
+
+# Local keystore helper scripts (contain password conventions)
+*create_keystore.sh
+*generate_keystore.sh
+
+# Local analysis artifacts
+.graphify_*
+Screenshot*
+
 # Environment secrets (CI/CD)
 .env
 .env.*
@@ -123,3 +139,6 @@ captures/
 *.pem
 id_rsa*
 *.ppk
+# Graph analysis output (internal)
+graphify-out/
+project_audit/

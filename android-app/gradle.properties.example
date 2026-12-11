@@ -1,0 +1,19 @@
+# Agentic OS Gradle Properties
+# This file is git-ignored (see .gitignore). Copy it to gradle.properties and fill in your values.
+# Values are automatically loaded into findProperty() by settings.gradle.kts.
+
+# ===== Release keystore signing (required for release builds) =====
+# KEYSTORE_PASSWORD=<your-keystore-password>
+# KEY_PASSWORD=<your-key-password>
+# RELEASE_KEY_ALIAS=release
+
+# ===== Picovoice wake word (optional) =====
+# PICOVOICE_ACCESS_KEY=<your-picovoice-access-key>
+# PICOVOICE_KEYWORD=computer
+
+# ===== LLM Model configuration =====
+# SHA-256 hash of gemma_2b_int8.tflite
+# GEMMA_2B_MODEL_HASH=<sha256-hash>
+
+# HF read token (required for gated model downloads)
+# HF_MODEL_TOKEN=hf_...
