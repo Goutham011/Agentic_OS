@@ -5,6 +5,7 @@ import android.util.Log
 import com.agenticos.agent.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import okhttp3.CertificatePinner
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.buffer
@@ -21,7 +22,7 @@ import java.security.MessageDigest
  *   downloader.progress.collect { update -> // show progress UI }
  */
 class ModelDownloader(
-    private val context: Context
+    private val context: Context,
 ) {
     companion object {
         private const val TAG = "ModelDownloader"
@@ -43,20 +44,37 @@ class ModelDownloader(
         // Model size estimate (used for progress calculation)
         // Actual size will be determined from Content-Length header
         const val MODEL_SIZE_BYTES = 2_587L * 1024 * 1024 // ~2.5GB for int8 quantized
+
+        // SEC-4: TLS certificate pins for huggingface.co — leaf, Amazon
+        // intermediate, and Amazon root (rotation-tolerant: any match passes).
+        // Keep in sync with res/xml/network_security_config.xml; see its
+        // header comment for the rotation procedure.
+        val certificatePinner =
+            CertificatePinner.Builder()
+                .add(
+                    "huggingface.co",
+                    "sha256/2MqLa/44pZTt+hMDJgp71yGHBqOjWTnulG4H5xsmyQk=",
+                    "sha256/DxH4tt40L+eduF6szpY6TONlxhZhBd+pJ9wbHlQ2fuw=",
+                    "sha256/++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI=",
+                )
+                .build()
     }
 
     data class DownloadProgress(
         val bytesDownloaded: Long,
         val totalBytes: Long,
-        val progress: Float, // 0.0 to 1.0
+        // 0.0 to 1.0
+        val progress: Float,
         val isComplete: Boolean = false,
-        val error: String? = null
+        val error: String? = null,
     )
 
-    private val client = OkHttpClient.Builder()
-        .retryOnConnectionFailure(true)
-        .followRedirects(true)
-        .build()
+    private val client =
+        OkHttpClient.Builder()
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .certificatePinner(certificatePinner)
+            .build()
 
     private val _progress = MutableStateFlow(DownloadProgress(0, 0, 0f))
     val progress: StateFlow<DownloadProgress> = _progress
@@ -71,7 +89,7 @@ class ModelDownloader(
     suspend fun downloadModel(
         url: String,
         expectedHash: String,
-        outputFile: File
+        outputFile: File,
     ): Boolean {
         if (expectedHash.isBlank()) {
             val error = "Download refused: no expected SHA-256 hash configured (set GEMMA_2B_MODEL_HASH before building)"
@@ -85,16 +103,17 @@ class ModelDownloader(
 
             val token = context.getSharedPreferences("agentic_os", Context.MODE_PRIVATE).getString("hf_model_token", "").orEmpty()
 
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("User-Agent", "AgenticOS/1.0")
-                .apply {
-                    // Gated HF repos need a token; empty token = anonymous (public files only)
-                    if (token.isNotEmpty()) {
-                        header("Authorization", "Bearer $token")
+            val request =
+                Request.Builder()
+                    .url(url)
+                    .addHeader("User-Agent", "AgenticOS/1.0")
+                    .apply {
+                        // Gated HF repos need a token; empty token = anonymous (public files only)
+                        if (token.isNotEmpty()) {
+                            header("Authorization", "Bearer $token")
+                        }
                     }
-                }
-                .build()
+                    .build()
 
             val response = client.newCall(request).execute()
 
@@ -147,7 +166,6 @@ class ModelDownloader(
             _progress.value = DownloadProgress(downloadedBytes, totalSize, 1f, true)
             Log.i(TAG, "Model downloaded and verified successfully")
             return true
-
         } catch (e: Exception) {
             val error = "Download error: ${e.message}"
             Log.e(TAG, error, e)

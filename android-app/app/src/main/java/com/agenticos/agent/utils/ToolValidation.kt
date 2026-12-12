@@ -9,7 +9,6 @@ import java.net.InetAddress
  * in each tool or test) ensures tests exercise the same code the app runs.
  */
 object ToolValidation {
-
     /**
      * Sanitize a phone number: keep ASCII digits plus '+', '(', ')', '-'.
      * Unicode digits (Arabic-Indic, Bengali, etc.) are stripped, preventing
@@ -18,8 +17,7 @@ object ToolValidation {
     fun sanitizePhone(raw: String): String = raw.replace(Regex("[^0-9+()-]"), "")
 
     /** A valid phone number is 6-20 characters after sanitization. */
-    fun isValidPhone(sanitized: String): Boolean =
-        sanitized.length in 6..20 && Regex("^[0-9+()\\-]+$").matches(sanitized)
+    fun isValidPhone(sanitized: String): Boolean = sanitized.length in 6..20 && Regex("^[0-9+()\\-]+$").matches(sanitized)
 
     /**
      * Coerce an SMS list limit to the supported range. Missing/invalid values
@@ -36,7 +34,6 @@ object ToolValidation {
  * unit-testable on the JVM.
  */
 object UrlSecurityGuard {
-
     fun isInternalHost(host: String): Boolean {
         if (host.equals("localhost", ignoreCase = true) ||
             host == "127.0.0.1" ||
@@ -86,11 +83,12 @@ object UrlSecurityGuard {
      * scheme, missing host, or internal host.
      */
     fun isBlockedUrl(url: String): Boolean {
-        val uri = try {
-            java.net.URI(url)
-        } catch (e: Exception) {
-            return true
-        }
+        val uri =
+            try {
+                java.net.URI(url)
+            } catch (e: Exception) {
+                return true
+            }
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return true
         val host = uri.host ?: return true

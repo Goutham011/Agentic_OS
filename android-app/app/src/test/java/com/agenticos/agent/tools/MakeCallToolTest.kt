@@ -13,7 +13,6 @@ import org.junit.Test
  * the same code that runs in production.
  */
 class MakeCallToolTest {
-
     @Test
     fun testPhoneSanitizationRemovesSpecialChars() {
         val rawInput = "555.123.4567"

@@ -1,8 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SEC-4: TLS certificate pinning for the app's external HTTPS endpoints.
+
+  This config governs java.net (HttpURLConnection) traffic, which is what
+  Jsoup uses for the web-search and URL-summarize tools (duckduckgo.com).
+  OkHttp traffic (ModelDownloader, huggingface.co) does NOT consult this
+  file; it is pinned separately via okhttp3.CertificatePinner in
+  utils/ModelDownloader.kt. Keep the two pin sets in sync.
+
+  Rotation procedure (pin sets expire 2027-12-31; before that date the pins
+  below must still be valid):
+    1. Fetch the live chain:
+         openssl s_client -connect huggingface.co:443 -showcerts
+    2. Compute SPKI pins for leaf + intermediate CA:
+         openssl x509 -pubkey -noout | openssl pkey -pubin -outform der \
+           | openssl dgst -sha256 -binary | openssl base64
+    3. Update pins in this file AND in ModelDownloader.kt (CertificatePinner)
+       in the same PR; OkHttp pins use the "sha256/<base64>" prefix, XML
+       uses a digest attribute (not digestType).
+    4. Run :app:NetworkSecurityInstrumentedTest on the CI device farm.
+-->
 <network-security-config>
+    <!-- No cleartext anywhere; trust system CAs only by default. -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+      Model downloads (OkHttp also pins these same keys in code).
+      Chain: CN=huggingface.co (Amazon RSA 2048 M01, rotates)
+             Amazon RSA 2048 M01 (intermediate, long-lived)
+             Amazon Root CA 1 (root)
+    -->
     <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="true">example.com</domain>
+        <domain includeSubdomains="true">huggingface.co</domain>
+        <pin-set>
+            <pin digest="SHA-256">2MqLa/44pZTt+hMDJgp71yGHBqOjWTnulG4H5xsmyQk=</pin>
+            <pin digest="SHA-256">DxH4tt40L+eduF6szpY6TONlxhZhBd+pJ9wbHlQ2fuw=</pin>
+            <pin digest="SHA-256">++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI=</pin>
+        </pin-set>
+        <pin-set-expiry>2027-12-31</pin-set-expiry>
     </domain-config>
+
+    <!--
+      Web search + URL summarization (Jsoup -> java.net).
+      Chain: CN=*.duckduckgo.com (DigiCert Global G2 TLS RSA SHA256 2020 CA1)
+             DigiCert Global G2 TLS RSA SHA256 2020 CA1 (intermediate)
+             DigiCert Global Root G2 (root)
+    -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">duckduckgo.com</domain>
+        <pin-set>
+            <pin digest="SHA-256">v1fvy+5VIUBq5XWbCZrbHx7mH3LidFi/631J8vs9xN0=</pin>
+            <pin digest="SHA-256">Wec45nQiFwKvHtuHxSAMGkt19k+uPSw9JlEkxhvYPHk=</pin>
+            <pin digest="SHA-256">i7WTqTvh0OioIruIfFR4kMPnBqrS2rdiVPl/s2uC/CY=</pin>
+        </pin-set>
+        <pin-set-expiry>2027-12-31</pin-set-expiry>
+    </domain-config>
+
+    <!--
+      Debug builds only: allow user-installed CAs (mitmproxy, dev tools).
+      Release builds are not debuggable, so this never applies to shipped APKs.
+      Pinning is still enforced in debug: a MITM cert is trusted but its key
+      hash won't match the pin-set, so the handshake is rejected.
+    -->
     <debug-overrides>
         <trust-anchors>
             <certificates src="system" />

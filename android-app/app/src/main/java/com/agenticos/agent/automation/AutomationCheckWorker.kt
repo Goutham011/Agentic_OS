@@ -9,22 +9,21 @@ import kotlinx.coroutines.flow.first
 
 class AutomationCheckWorker(
     context: Context,
-    params: WorkerParameters
+    params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-    
     companion object {
         private const val TAG = "AutomationCheckWorker"
     }
-    
+
     private val database = AgenticDatabase.getInstance(applicationContext)
-    
+
     override suspend fun doWork(): Result {
         return try {
             val rules = database.automationRuleDao().getEnabledRules().first()
             Log.d(TAG, "Checking ${rules.size} automation rules")
-            
+
             // Check TIME-based automations with cron expressions
-            
+
             for (rule in rules) {
                 when (rule.triggerType) {
                     "TIME" -> {
@@ -38,33 +37,35 @@ class AutomationCheckWorker(
                     }
                 }
             }
-            
+
             Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "Error checking automation rules", e)
             Result.retry()
         }
     }
-    
+
     private suspend fun triggerTimeRule(rule: com.agenticos.agent.models.AutomationRule) {
         // Create a TIME trigger with current time data
-        val trigger = AutomationTrigger(
-            type = "TIME",
-            data = mapOf<String, String>("cron" to (rule.cronExpression ?: ""))
-        )
-        
+        val trigger =
+            AutomationTrigger(
+                type = "TIME",
+                data = mapOf<String, String>("cron" to (rule.cronExpression ?: "")),
+            )
+
         // Execute the rule directly
         try {
-            val actions = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                .decodeFromString(
-                    kotlinx.serialization.builtins.ListSerializer(
-                        com.agenticos.agent.models.ActionSpec.serializer()
-                    ),
-                    rule.actionsJson
-                )
-            
+            val actions =
+                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                    .decodeFromString(
+                        kotlinx.serialization.builtins.ListSerializer(
+                            com.agenticos.agent.models.ActionSpec.serializer(),
+                        ),
+                        rule.actionsJson,
+                    )
+
             val toolRegistry = com.agenticos.agent.tools.ToolRegistry(applicationContext)
-            
+
             for (action in actions) {
                 try {
                     val result = toolRegistry.executeWithAction(action, trigger)

@@ -6,9 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.fail
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +25,6 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class WakeWordInstrumentedTest {
-
     private lateinit var context: Context
     private lateinit var voiceManager: VoiceManager
 
@@ -43,20 +42,21 @@ class WakeWordInstrumentedTest {
         }
 
         var reportedReason: String? = null
-        val started = voiceManager.startHotwordDetection(
-            onHotword = {
-                fail("No detection event may fire when the engine is unavailable")
-            },
-            onUnavailable = { reportedReason = it }
-        )
+        val started =
+            voiceManager.startHotwordDetection(
+                onHotword = {
+                    fail("No detection event may fire when the engine is unavailable")
+                },
+                onUnavailable = { reportedReason = it },
+            )
 
         assertFalse("startHotwordDetection must return false when the key is missing", started)
         assertNotNull(
             "The unavailable reason must be reported, never silent",
-            reportedReason
+            reportedReason,
         )
         assertTrue(
-            reportedReason?.contains("not configured", ignoreCase = true) == true
+            reportedReason?.contains("not configured", ignoreCase = true) == true,
         )
     }
 
@@ -75,17 +75,19 @@ class WakeWordInstrumentedTest {
     @Test
     fun testDoubleStartDoesNotCreateSecondEngine() {
         if (com.agenticos.agent.BuildConfig.PICOVOICE_ACCESS_KEY.isNotBlank()) {
-            val started = voiceManager.startHotwordDetection(
-                onHotword = { },
-                onUnavailable = { }
-            )
+            val started =
+                voiceManager.startHotwordDetection(
+                    onHotword = { },
+                    onUnavailable = { },
+                )
             if (started) {
                 // Second call must return the existing detector's state,
                 // not spin up a parallel AudioRecord.
-                val second = voiceManager.startHotwordDetection(
-                    onHotword = { },
-                    onUnavailable = { }
-                )
+                val second =
+                    voiceManager.startHotwordDetection(
+                        onHotword = { },
+                        onUnavailable = { },
+                    )
                 assertEquals(started, second)
                 voiceManager.stopHotwordDetection()
             }
@@ -102,9 +104,10 @@ class WakeWordInstrumentedTest {
     fun testMicrophonePermissionGate() {
         // If the test harness has no RECORD_AUDIO permission the start path
         // must refuse cleanly even when a key is configured.
-        val hasMicPermission = context.checkSelfPermission(
-            android.Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        val hasMicPermission =
+            context.checkSelfPermission(
+                android.Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
 
         if (com.agenticos.agent.BuildConfig.PICOVOICE_ACCESS_KEY.isBlank() || hasMicPermission) {
             // Key-missing case is covered by testStartWithoutAccessKeyReportsUnavailable;
@@ -113,14 +116,15 @@ class WakeWordInstrumentedTest {
         }
 
         var reason: String? = null
-        val started = voiceManager.startHotwordDetection(
-            onHotword = { },
-            onUnavailable = { reason = it }
-        )
+        val started =
+            voiceManager.startHotwordDetection(
+                onHotword = { },
+                onUnavailable = { reason = it },
+            )
         assertFalse("Must not start without RECORD_AUDIO", started)
         assertTrue(
             "Reason must mention the permission",
-            reason?.contains("permission", ignoreCase = true) == true
+            reason?.contains("permission", ignoreCase = true) == true,
         )
     }
 }

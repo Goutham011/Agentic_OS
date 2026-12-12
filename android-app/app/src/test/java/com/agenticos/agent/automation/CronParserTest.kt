@@ -10,7 +10,6 @@ import java.time.LocalDateTime
  * between java.time (1=Mon..7=Sun) and the cron convention (0 and 7 = Sun).
  */
 class CronParserTest {
-
     @Test
     fun `cron dow 0 matches Sunday`() {
         val sunday = LocalDateTime.of(2026, 11, 29, 12, 30)

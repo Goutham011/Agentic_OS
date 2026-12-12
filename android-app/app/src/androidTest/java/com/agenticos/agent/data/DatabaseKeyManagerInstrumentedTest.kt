@@ -7,8 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +22,6 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class DatabaseKeyManagerInstrumentedTest {
-
     private lateinit var context: Context
     private lateinit var keyManager: DatabaseKeyManager
     private lateinit var passphraseFile: File
@@ -59,10 +58,11 @@ class DatabaseKeyManagerInstrumentedTest {
     @Test
     fun testLegacyXorFileMigratesToGcm() {
         // Simulate a legacy XOR-encrypted passphrase file
-        val androidId = android.provider.Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ANDROID_ID
-        ) ?: "test_android_id"
+        val androidId =
+            android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ANDROID_ID,
+            ) ?: "test_android_id"
 
         val legacyPassphrase = ByteArray(32) { it.toByte() }
         val legacyCiphertext = LegacyXorCrypto.encrypt(legacyPassphrase, androidId)

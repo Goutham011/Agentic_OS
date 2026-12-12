@@ -1,0 +1,15 @@
+title = "Agentic OS gitleaks config"
+
+# Allowlist: known non-secret values that appear in docs, CI, and examples.
+[allowlist]
+    description = "Repository allowlist"
+    paths = [
+        '''^\.github/workflows/.*$''',
+        '''^assets/.*$''',
+        '''^.*\.(md|toml|properties\.example|env\.example|example)$''',
+        '''^android-app/gradle/wrapper/.*$''',
+    ]
+    regexes = [
+        # CI throwaway keystore password variable (random per run, not a secret)
+        'CI_PASS',
+    ]

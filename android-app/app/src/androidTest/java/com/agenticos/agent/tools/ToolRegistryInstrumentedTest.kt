@@ -3,13 +3,10 @@ package com.agenticos.agent.tools
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.agenticos.agent.models.ActionSpec
-import com.agenticos.agent.automation.AutomationTrigger
-import com.agenticos.agent.models.ToolCall
+import com.agenticos.agent.core.api.ToolCall
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,7 +25,6 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class ToolRegistryInstrumentedTest {
-
     private lateinit var context: Context
     private lateinit var registry: ToolRegistry
 
@@ -38,11 +34,12 @@ class ToolRegistryInstrumentedTest {
         registry = ToolRegistry(context)
     }
 
-    private fun expectedToolNames() = listOf(
-        "open_app", "list_apps", "send_sms", "read_sms", "make_call",
-        "set_alarm", "play_media", "toggle_wifi", "toggle_bluetooth",
-        "set_ringer_mode", "web_search", "summarize_url", "get_location"
-    )
+    private fun expectedToolNames() =
+        listOf(
+            "open_app", "list_apps", "send_sms", "read_sms", "make_call",
+            "set_alarm", "play_media", "toggle_wifi", "toggle_bluetooth",
+            "set_ringer_mode", "web_search", "summarize_url", "get_location",
+        )
 
     // ===== Registration =====
 
@@ -63,21 +60,23 @@ class ToolRegistryInstrumentedTest {
 
     @Test
     fun testPermissionGatedToolsRefuseWithoutPermission() {
-        val permissionGated = listOf(
-            "send_sms", "read_sms", "make_call",
-            "toggle_wifi", "toggle_bluetooth", "set_ringer_mode", "get_location"
-        )
+        val permissionGated =
+            listOf(
+                "send_sms", "read_sms", "make_call",
+                "toggle_wifi", "toggle_bluetooth", "set_ringer_mode", "get_location",
+            )
         for (name in permissionGated) {
             val tool = registry.get(name) ?: continue
             // A test device/emulator without granted runtime permissions must refuse
-            val result = runBlocking {
-                registry.execute(
-                    ToolCall(tool = name, params = JsonObject(mapOf()), speak = null)
-                )
-            }
+            val result =
+                runBlocking {
+                    registry.execute(
+                        ToolCall(tool = name, params = JsonObject(mapOf()), speak = null),
+                    )
+                }
             assertFalse(
                 "Tool $name should not succeed without its required permissions",
-                result.success
+                result.success,
             )
             assertNotNull(result.error)
         }
@@ -85,11 +84,12 @@ class ToolRegistryInstrumentedTest {
 
     @Test
     fun testUnknownToolExecutionFails() {
-        val result = runBlocking {
-            registry.execute(
-                ToolCall(tool = "nonexistent", params = JsonObject(emptyMap()), speak = null)
-            )
-        }
+        val result =
+            runBlocking {
+                registry.execute(
+                    ToolCall(tool = "nonexistent", params = JsonObject(emptyMap()), speak = null),
+                )
+            }
         assertFalse(result.success)
         assertTrue(result.error?.contains("Unknown tool") == true)
     }
@@ -108,9 +108,10 @@ class ToolRegistryInstrumentedTest {
     @Test
     fun testOpenAppWithMissingParameterFails() {
         val tool = registry.get("open_app")!!
-        val result = runBlocking {
-            tool.execute(emptyMap())
-        }
+        val result =
+            runBlocking {
+                tool.execute(emptyMap())
+            }
         assertFalse(result.success)
         assertTrue(result.error?.contains("package_name required") == true)
     }
@@ -118,18 +119,20 @@ class ToolRegistryInstrumentedTest {
     @Test
     fun testSetAlarmInvalidTimeFormatFails() {
         val tool = registry.get("set_alarm")!!
-        val result = runBlocking {
-            tool.execute(mapOf("time" to "99:99"))
-        }
+        val result =
+            runBlocking {
+                tool.execute(mapOf("time" to "99:99"))
+            }
         assertFalse(result.success)
     }
 
     @Test
     fun testSetAlarmValidTime() {
         val tool = registry.get("set_alarm")!!
-        val result = runBlocking {
-            tool.execute(mapOf("time" to "07:30"))
-        }
+        val result =
+            runBlocking {
+                tool.execute(mapOf("time" to "07:30"))
+            }
         // May succeed or fail depending on device; must be a well-formed result
         assertNotNull(result.error ?: result.summary)
     }
@@ -141,16 +144,17 @@ class ToolRegistryInstrumentedTest {
         assertFalse(result.success)
         assertTrue(
             "Stub must report itself as not implemented, not fake success",
-            result.error?.contains("not fully implemented") == true
+            result.error?.contains("not fully implemented") == true,
         )
     }
 
     @Test
     fun testSummarizeUrlRejectsInternalHosts() {
         val tool = registry.get("summarize_url")!!
-        val result = runBlocking {
-            tool.execute(mapOf("url" to "http://127.0.0.1/admin"))
-        }
+        val result =
+            runBlocking {
+                tool.execute(mapOf("url" to "http://127.0.0.1/admin"))
+            }
         assertFalse(result.success)
         assertTrue(result.error?.contains("Blocked") == true)
     }
@@ -158,18 +162,20 @@ class ToolRegistryInstrumentedTest {
     @Test
     fun testSummarizeUrlRejectsMetadataEndpoint() {
         val tool = registry.get("summarize_url")!!
-        val result = runBlocking {
-            tool.execute(mapOf("url" to "http://169.254.169.254/latest/meta-data/"))
-        }
+        val result =
+            runBlocking {
+                tool.execute(mapOf("url" to "http://169.254.169.254/latest/meta-data/"))
+            }
         assertFalse(result.success)
     }
 
     @Test
     fun testMakeCallInvalidPhoneRejected() {
         val tool = registry.get("make_call")!!
-        val result = runBlocking {
-            tool.execute(mapOf("phone_number" to "12345")) // too short
-        }
+        val result =
+            runBlocking {
+                tool.execute(mapOf("phone_number" to "12345")) // too short
+            }
         // Either fails on permission or on validation; must not succeed
         assertFalse(result.success)
     }
@@ -177,9 +183,10 @@ class ToolRegistryInstrumentedTest {
     @Test
     fun testMakeCallUnicodeDigitsRejected() {
         val tool = registry.get("make_call")!!
-        val result = runBlocking {
-            tool.execute(mapOf("phone_number" to "٥٥٥١٢٣")) // Arabic-Indic digits
-        }
+        val result =
+            runBlocking {
+                tool.execute(mapOf("phone_number" to "٥٥٥١٢٣")) // Arabic-Indic digits
+            }
         assertFalse(result.success)
     }
 }

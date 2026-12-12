@@ -1,3 +1,3 @@
 pluginManagement { repositories { gradlePluginPortal(); google(); mavenCentral() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS); repositories { google(); mavenCentral() } }
-rootProject.name = "AgenticOS"; include(":app")
+rootProject.name = "AgenticOS"; include(":app", ":core")

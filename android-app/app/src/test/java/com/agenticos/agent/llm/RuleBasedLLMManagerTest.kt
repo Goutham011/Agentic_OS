@@ -1,8 +1,8 @@
 package com.agenticos.agent.llm
 
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -16,21 +16,19 @@ import org.junit.Test
  *
  * This replaces the obsolete `RuleBasedParserTest`, which targeted a deleted
  * `RuleBasedParser`/`ContextSummary` API. All original cases are preserved
- * against the current public API (`inferWithContext` → [com.agenticos.agent.models.LLMResponse]).
+ * against the current public API (`inferWithContext` → [com.agenticos.agent.core.api.LLMResponse]).
  *
  * Note: this verifies command interpretation only. Permission enforcement
  * lives in the tool execution layer (ToolRegistry) and is covered by the
  * instrumentation test `ToolRegistryInstrumentedTest`.
  */
 class RuleBasedLLMManagerTest {
-
     private val parser = RuleBasedLLMManager()
 
     private fun parse(prompt: String) = runBlocking { parser.infer(prompt) }
 
     /** Extracts a string value from JsonObject params, or null if missing/non-string. */
-    private fun JsonObject?.string(key: String): String? =
-        this?.get(key)?.let { if (it is JsonPrimitive) it.content else it.toString() }
+    private fun JsonObject?.string(key: String): String? = this?.get(key)?.let { if (it is JsonPrimitive) it.content else it.toString() }
 
     // ===== App launch =====
 

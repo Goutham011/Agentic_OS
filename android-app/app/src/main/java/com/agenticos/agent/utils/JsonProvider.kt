@@ -11,12 +11,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.serializersModuleOf
 
 object JsonProvider {
-    val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        prettyPrint = false
-        serializersModule = serializersModuleOf(Rect::class, RectKSerializer)
-    }
+    val json =
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            prettyPrint = false
+            serializersModule = serializersModuleOf(Rect::class, RectKSerializer)
+        }
 }
 
 /**
@@ -28,7 +29,10 @@ object RectKSerializer : KSerializer<Rect> {
     override val descriptor: SerialDescriptor =
         buildSerialDescriptor("android.graphics.Rect", StructureKind.LIST)
 
-    override fun serialize(encoder: Encoder, value: Rect) {
+    override fun serialize(
+        encoder: Encoder,
+        value: Rect,
+    ) {
         val composite = encoder.beginStructure(descriptor)
         composite.encodeIntElement(descriptor, 0, value.left)
         composite.encodeIntElement(descriptor, 1, value.top)

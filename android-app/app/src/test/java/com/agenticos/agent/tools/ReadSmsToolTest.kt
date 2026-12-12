@@ -11,7 +11,6 @@ import org.junit.Test
  * the same code that runs in production.
  */
 class ReadSmsToolTest {
-
     @Test
     fun testLimitParameterIsBounded() {
         // Test that limit parameter is bounded between 1-100

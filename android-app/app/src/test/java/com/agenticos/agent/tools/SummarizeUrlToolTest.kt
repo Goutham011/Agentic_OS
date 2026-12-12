@@ -12,7 +12,6 @@ import org.junit.Test
  * the same code that runs in production tools.
  */
 class SummarizeUrlToolTest {
-
     @Test
     fun testLocalhostIsInternal() {
         assertTrue("localhost should be blocked", UrlSecurityGuard.isInternalHost("localhost"))
@@ -35,14 +34,18 @@ class SummarizeUrlToolTest {
 
     @Test
     fun testMetadataEndpointIsInternal() {
-        assertTrue("metadata.google.internal should be blocked",
-            UrlSecurityGuard.isInternalHost("metadata.google.internal"))
+        assertTrue(
+            "metadata.google.internal should be blocked",
+            UrlSecurityGuard.isInternalHost("metadata.google.internal"),
+        )
     }
 
     @Test
     fun testCloudInstanceMetadataIsInternal() {
-        assertTrue("169.254.169.254 should be blocked",
-            UrlSecurityGuard.isInternalHost("169.254.169.254"))
+        assertTrue(
+            "169.254.169.254 should be blocked",
+            UrlSecurityGuard.isInternalHost("169.254.169.254"),
+        )
     }
 
     @Test
@@ -73,14 +76,18 @@ class SummarizeUrlToolTest {
     @Test
     fun testDnsResolutionFailureIsBlocked() {
         // Invalid/non-existent host should be blocked (fail-safe)
-        assertTrue("Invalid host should be blocked",
-            UrlSecurityGuard.isInternalHost("this-host-definitely-does-not-exist-12345.invalid"))
+        assertTrue(
+            "Invalid host should be blocked",
+            UrlSecurityGuard.isInternalHost("this-host-definitely-does-not-exist-12345.invalid"),
+        )
     }
 
     @Test
     fun testBlockedUrlRejectsHttp() {
-        assertFalse("http://localhost blocked by isBlockedUrl",
-            !UrlSecurityGuard.isBlockedUrl("http://localhost/"))
+        assertFalse(
+            "http://localhost blocked by isBlockedUrl",
+            !UrlSecurityGuard.isBlockedUrl("http://localhost/"),
+        )
     }
 
     @Test
@@ -90,13 +97,17 @@ class SummarizeUrlToolTest {
 
     @Test
     fun testBlockedUrlAcceptsHttpsPublic() {
-        assertFalse("https://example.com should NOT be blocked",
-            UrlSecurityGuard.isBlockedUrl("https://example.com"))
+        assertFalse(
+            "https://example.com should NOT be blocked",
+            UrlSecurityGuard.isBlockedUrl("https://example.com"),
+        )
     }
 
     @Test
     fun testBlockedUrlRejectsMetadataEndpoint() {
-        assertTrue("metadata endpoint should be blocked",
-            UrlSecurityGuard.isBlockedUrl("http://169.254.169.254/latest/meta-data/"))
+        assertTrue(
+            "metadata endpoint should be blocked",
+            UrlSecurityGuard.isBlockedUrl("http://169.254.169.254/latest/meta-data/"),
+        )
     }
 }

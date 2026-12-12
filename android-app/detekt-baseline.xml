@@ -1,0 +1,75 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:ToolValidation.kt$UrlSecurityGuard$addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isMulticastAddress</ID>
+    <ID>ComplexCondition:ToolValidation.kt$UrlSecurityGuard$host.equals("localhost", ignoreCase = true) || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" || host.equals("metadata.google.internal", ignoreCase = true) || host == "169.254.169.254"</ID>
+    <ID>CyclomaticComplexMethod:CronParser.kt$CronParser$private fun matchesDayOfWeek( field: String, javaDayOfWeek: Int, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:RuleBasedLLMManager.kt$RuleBasedLLMManager$override suspend fun inferWithContext( prompt: String, context: Map&lt;String, Any&gt;, ): LLMResponse</ID>
+    <ID>CyclomaticComplexMethod:RuleBasedLLMManager.kt$RuleBasedLLMManager$private fun resolvePackage(appName: String): String</ID>
+    <ID>CyclomaticComplexMethod:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService$private fun traverseNode( node: AccessibilityNodeInfo, textBuilder: StringBuilder, clickableElements: MutableList&lt;ClickableElement&gt;, editTexts: MutableList&lt;EditTextElement&gt;, depth: Int = 0, )</ID>
+    <ID>CyclomaticComplexMethod:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService$private fun traverseNodeIterative( root: AccessibilityNodeInfo, textBuilder: StringBuilder, clickableElements: MutableList&lt;ClickableElement&gt;, editTexts: MutableList&lt;EditTextElement&gt;, )</ID>
+    <ID>CyclomaticComplexMethod:ToolValidation.kt$UrlSecurityGuard$fun isInternalHost(host: String): Boolean</ID>
+    <ID>EmptyFunctionBlock:VoiceManager.kt$VoiceManager.&lt;no name provided&gt;${}</ID>
+    <ID>ForbiddenComment:ModelDownloader.kt$ModelDownloader.Companion$// TODO: Update these after downloading the model from HF</ID>
+    <ID>FunctionNaming:MainActivity.kt$@Composable fun OnboardingScreen( modifier: Modifier, currentStep: Int, steps: List&lt;OnboardingStep&gt;, permissionStates: Map&lt;String, Boolean&gt;, isChecking: Boolean, onNext: () -&gt; Unit, onPrevious: () -&gt; Unit, onRequestPermissions: () -&gt; Unit, onOpenAccessibility: () -&gt; Unit, onOpenNotificationListener: () -&gt; Unit, onOpenUsageStats: () -&gt; Unit, onOpenOverlay: () -&gt; Unit, onOpenExactAlarm: () -&gt; Unit, onStartAssistant: () -&gt; Unit, )</ID>
+    <ID>FunctionNaming:MainActivity.kt$@Composable fun PermissionChecklist( stepIndex: Int, permissionStates: Map&lt;String, Boolean&gt;, isChecking: Boolean, onRequest: () -&gt; Unit, )</ID>
+    <ID>FunctionNaming:MainActivity.kt$@Composable fun SpecialPermissionChecklist( permissionStates: Map&lt;String, Boolean&gt;, onOpenAccessibility: () -&gt; Unit, onOpenNotificationListener: () -&gt; Unit, onOpenUsageStats: () -&gt; Unit, onOpenOverlay: () -&gt; Unit, onOpenExactAlarm: () -&gt; Unit, )</ID>
+    <ID>FunctionNaming:MainActivity.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun HomeAssistantScreen( modifier: Modifier, agentStatus: String, hotwordOn: Boolean, lastResponse: String, awaitingConfirmation: Boolean = false, pendingToolCall: com.agenticos.agent.models.ToolCall? = null, onMic: () -&gt; Unit, onToggleHotword: () -&gt; Unit, onSendText: (String) -&gt; Unit, onStopService: () -&gt; Unit, onRedoSetup: () -&gt; Unit, onConfirm: () -&gt; Unit = {}, onDeny: () -&gt; Unit = {}, )</ID>
+    <ID>FunctionNaming:ModelDownloadActivity.kt$@Composable fun ModelDownloadScreen( downloader: ModelDownloader, onDownloadComplete: () -&gt; Unit, )</ID>
+    <ID>FunctionOnlyReturningConstant:AgentForegroundService.kt$AgentForegroundService$private fun getRecentNotifications(): String</ID>
+    <ID>FunctionOnlyReturningConstant:AgentForegroundService.kt$AgentForegroundService$private fun getScreenContext(): String</ID>
+    <ID>ImplicitDefaultLocale:Tools.kt$SetAlarmTool$String.format("%02d:%02d", hour, minute)</ID>
+    <ID>LongMethod:MainActivity.kt$@Composable fun OnboardingScreen( modifier: Modifier, currentStep: Int, steps: List&lt;OnboardingStep&gt;, permissionStates: Map&lt;String, Boolean&gt;, isChecking: Boolean, onNext: () -&gt; Unit, onPrevious: () -&gt; Unit, onRequestPermissions: () -&gt; Unit, onOpenAccessibility: () -&gt; Unit, onOpenNotificationListener: () -&gt; Unit, onOpenUsageStats: () -&gt; Unit, onOpenOverlay: () -&gt; Unit, onOpenExactAlarm: () -&gt; Unit, onStartAssistant: () -&gt; Unit, )</ID>
+    <ID>LongMethod:MainActivity.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun HomeAssistantScreen( modifier: Modifier, agentStatus: String, hotwordOn: Boolean, lastResponse: String, awaitingConfirmation: Boolean = false, pendingToolCall: com.agenticos.agent.models.ToolCall? = null, onMic: () -&gt; Unit, onToggleHotword: () -&gt; Unit, onSendText: (String) -&gt; Unit, onStopService: () -&gt; Unit, onRedoSetup: () -&gt; Unit, onConfirm: () -&gt; Unit = {}, onDeny: () -&gt; Unit = {}, )</ID>
+    <ID>LongMethod:RuleBasedLLMManager.kt$RuleBasedLLMManager$override suspend fun inferWithContext( prompt: String, context: Map&lt;String, Any&gt;, ): LLMResponse</ID>
+    <ID>LongParameterList:MainActivity.kt$( modifier: Modifier, agentStatus: String, hotwordOn: Boolean, lastResponse: String, awaitingConfirmation: Boolean = false, pendingToolCall: com.agenticos.agent.models.ToolCall? = null, onMic: () -&gt; Unit, onToggleHotword: () -&gt; Unit, onSendText: (String) -&gt; Unit, onStopService: () -&gt; Unit, onRedoSetup: () -&gt; Unit, onConfirm: () -&gt; Unit = {}, onDeny: () -&gt; Unit = {}, )</ID>
+    <ID>LongParameterList:MainActivity.kt$( modifier: Modifier, currentStep: Int, steps: List&lt;OnboardingStep&gt;, permissionStates: Map&lt;String, Boolean&gt;, isChecking: Boolean, onNext: () -&gt; Unit, onPrevious: () -&gt; Unit, onRequestPermissions: () -&gt; Unit, onOpenAccessibility: () -&gt; Unit, onOpenNotificationListener: () -&gt; Unit, onOpenUsageStats: () -&gt; Unit, onOpenOverlay: () -&gt; Unit, onOpenExactAlarm: () -&gt; Unit, onStartAssistant: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:MainActivity.kt$( permissionStates: Map&lt;String, Boolean&gt;, onOpenAccessibility: () -&gt; Unit, onOpenNotificationListener: () -&gt; Unit, onOpenUsageStats: () -&gt; Unit, onOpenOverlay: () -&gt; Unit, onOpenExactAlarm: () -&gt; Unit, )</ID>
+    <ID>NestedBlockDepth:AutomationCheckWorker.kt$AutomationCheckWorker$override suspend fun doWork(): Result</ID>
+    <ID>NestedBlockDepth:AutomationCheckWorker.kt$AutomationCheckWorker$private suspend fun triggerTimeRule(rule: com.agenticos.agent.models.AutomationRule)</ID>
+    <ID>NestedBlockDepth:ModelDownloader.kt$ModelDownloader$suspend fun downloadModel( url: String, expectedHash: String, outputFile: File, ): Boolean</ID>
+    <ID>NestedBlockDepth:ToolValidation.kt$UrlSecurityGuard$fun isInternalHost(host: String): Boolean</ID>
+    <ID>ReturnCount:CronParser.kt$CronParser$private fun matchesField( field: String, value: Int, ): Boolean</ID>
+    <ID>ReturnCount:ModelDownloader.kt$ModelDownloader$suspend fun downloadModel( url: String, expectedHash: String, outputFile: File, ): Boolean</ID>
+    <ID>ReturnCount:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService$private fun findAndScroll( node: AccessibilityNodeInfo, direction: Int, depth: Int, ): Boolean</ID>
+    <ID>ReturnCount:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService$private fun findAndSetText( node: AccessibilityNodeInfo, text: String, depth: Int, ): Boolean</ID>
+    <ID>ReturnCount:ToolValidation.kt$UrlSecurityGuard$fun isBlockedUrl(url: String): Boolean</ID>
+    <ID>ReturnCount:ToolValidation.kt$UrlSecurityGuard$fun isInternalHost(host: String): Boolean</ID>
+    <ID>ReturnCount:Tools.kt$SendSmsTool$override suspend fun doExecute(params: Map&lt;String, String&gt;): ToolResult</ID>
+    <ID>ReturnCount:Tools.kt$SetAlarmTool$override suspend fun doExecute(params: Map&lt;String, String&gt;): ToolResult</ID>
+    <ID>ReturnCount:VoiceManager.kt$VoiceManager$@Synchronized fun startHotwordDetection( onHotword: (String) -&gt; Unit, onUnavailable: (String) -&gt; Unit = {}, ): Boolean</ID>
+    <ID>SwallowedException:AutomationEngine.kt$AutomationEngine$e: Exception</ID>
+    <ID>SwallowedException:Converters.kt$Converters.Companion$e: Exception</ID>
+    <ID>SwallowedException:MainActivity.kt$MainActivity$e: Exception</ID>
+    <ID>SwallowedException:ToolValidation.kt$UrlSecurityGuard$e: Exception</ID>
+    <ID>SwallowedException:VoiceManager.kt$HotwordDetector$e: Exception</ID>
+    <ID>SwallowedException:VoiceManager.kt$VoiceManager$e: TimeoutCancellationException</ID>
+    <ID>ThrowsCount:DatabaseKeyManager.kt$SecretBox$fun decrypt(ciphertext: ByteArray): ByteArray</ID>
+    <ID>TooGenericExceptionCaught:AgentForegroundService.kt$AgentForegroundService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:AutomationCheckWorker.kt$AutomationCheckWorker$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:AutomationEngine.kt$AutomationEngine$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Converters.kt$Converters.Companion$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DatabaseKeyManager.kt$DatabaseKeyManager$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DatabaseKeyManager.kt$SecretBox$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ModelDownloader.kt$ModelDownloader$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ToolValidation.kt$UrlSecurityGuard$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Tools.kt$SendSmsTool$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Tools.kt$SummarizeUrlTool$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Tools.kt$WebSearchTool$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:VoiceManager.kt$HotwordDetector$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:VoiceManager.kt$VoiceManager$e: Exception</ID>
+    <ID>TooManyFunctions:AgentForegroundService.kt$AgentForegroundService : Service</ID>
+    <ID>TooManyFunctions:AutomationEngine.kt$AutomationEngine</ID>
+    <ID>TooManyFunctions:MainActivity.kt$MainActivity : ComponentActivity</ID>
+    <ID>TooManyFunctions:RuleBasedLLMManager.kt$RuleBasedLLMManager : LLMManager</ID>
+    <ID>TooManyFunctions:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService : AccessibilityService</ID>
+    <ID>TooManyFunctions:VoiceManager.kt$VoiceManager</ID>
+    <ID>UnusedParameter:DatabaseKeyManager.kt$DatabaseKeyManager$key: SecretKey</ID>
+    <ID>UnusedParameter:Tools.kt$WebSearchTool$query: String</ID>
+    <ID>UnusedPrivateMember:AutomationEngine.kt$AutomationEngine$private fun unregisterReceivers()</ID>
+    <ID>UnusedPrivateProperty:MainActivity.kt$MainActivity.Companion$private const val TAG = "MainActivity"</ID>
+    <ID>UtilityClassWithPublicConstructor:Converters.kt$Converters</ID>
+  </CurrentIssues>
+</SmellBaseline>

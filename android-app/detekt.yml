@@ -1,0 +1,24 @@
+# Detekt configuration for the Agentic OS app module.
+# buildUponDefaultConfig: starts from detekt's defaults and relaxes only the
+# few style rules that are impractical for this codebase (long Compose
+# screens, one service class with many tool-call branches). Defect-detecting
+# rules stay at default strictness.
+#
+# Existing findings are recorded in detekt-baseline.xml (generated with
+# `./gradlew detektBaseline`); new violations fail the build.
+build:
+  maxIssues: 0
+
+complexity:
+  LongMethod:
+    threshold: 80
+  CyclomaticComplexMethod:
+    threshold: 15
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    maxLineLength: 150
+  ReturnCount:
+    max: 3

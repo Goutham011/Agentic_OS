@@ -1,13 +1,11 @@
 package com.agenticos.agent.utils
 
 import androidx.room.TypeConverter
+import com.agenticos.agent.models.ActionSpec
 import com.agenticos.agent.models.AutomationRule
 import com.agenticos.agent.models.TriggerSpec
-import com.agenticos.agent.models.ActionSpec
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonObject
 
 class Converters {
     companion object {
@@ -16,31 +14,31 @@ class Converters {
         fun fromTriggerSpec(trigger: TriggerSpec): String {
             return JsonProvider.json.encodeToString(TriggerSpec.serializer(), trigger)
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun toTriggerSpec(value: String): TriggerSpec {
             return JsonProvider.json.decodeFromString(TriggerSpec.serializer(), value)
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun fromActionSpecs(actions: List<ActionSpec>): String {
             return JsonProvider.json.encodeToString(ListSerializer(ActionSpec.serializer()), actions)
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun toActionSpecs(value: String): List<ActionSpec> {
             return JsonProvider.json.decodeFromString(ListSerializer(ActionSpec.serializer()), value)
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun fromJsonObject(json: JsonObject?): String {
             return json?.let { JsonProvider.json.encodeToString(JsonObject.serializer(), it) } ?: "{}"
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun toJsonObject(value: String): JsonObject? {
@@ -50,13 +48,13 @@ class Converters {
                 JsonObject(mutableMapOf())
             }
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun fromAutomationRule(rule: AutomationRule): String {
             return JsonProvider.json.encodeToString(AutomationRule.serializer(), rule)
         }
-        
+
         @TypeConverter
         @JvmStatic
         fun toAutomationRule(value: String): AutomationRule {

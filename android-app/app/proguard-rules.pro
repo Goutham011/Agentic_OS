@@ -7,9 +7,10 @@
 -keep @interface room.Entity
 -keep @interface room.Dao
 -keep @interface room.TypeConverter
--keep class * extends androidx.hilt.workflow.WorkerManager
--keep class com.agenticos.agent.Hilt_AgenticOSApplication { *; }
--keep public class com.agenticos.agent.** { public *; }
+# Manifest entry points (Activities, Services, Receivers, Hilt application) are
+# auto-kept by AGP manifest analysis + the default proguard-android-optimize.txt
+# rules; the app package no longer needs a blanket public keep, which previously
+# disabled member renaming for all app classes.
 
 # Keep Room entities and DAOs
 -keep class com.agenticos.agent.models.** { *; }
@@ -33,6 +34,12 @@
 -keep class **$HiltViewModel { *; }
 -keep class **$Inject { *; }
 -dontwarn dagger.hilt.**
+
+# Keep WorkManager workers: AutomationCheckWorker is a CoroutineWorker created
+# via reflection by WorkManager (Context, WorkerParameters constructor).
+-keepclassmembers class * extends androidx.work.Worker {
+    public <methods>;
+}
 
 # Keep Parcelable/Serializable classes
 -keepclassmembers class * implements android.os.Parcelable {
@@ -72,10 +79,6 @@
 -keep class com.google.mediapipe.** { *; }
 -dontwarn com.google.mediapipe.**
 
-# Keep ML Kit classes
--keep class com.google.mlkit.** { *; }
--dontwarn com.google.mlkit.**
-
 # Keep Porcupine classes
 -keep class ai.picovoice.** { *; }
 -dontwarn ai.picovoice.**
@@ -90,11 +93,6 @@
 -keep class okhttp3.** { *; }
 -keep interface okhttp3.** { *; }
 -dontwarn okhttp3.**
-
-# Keep Retrofit
--keep class retrofit2.** { *; }
--keep interface retrofit2.** { *; }
--dontwarn retrofit2.**
 
 # Compile-time / AutoValue / JavaPoet types not present on Android runtime
 -dontwarn javax.lang.model.**

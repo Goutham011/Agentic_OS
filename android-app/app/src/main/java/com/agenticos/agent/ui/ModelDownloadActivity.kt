@@ -22,15 +22,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.agenticos.agent.utils.ModelDownloader
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class ModelDownloadActivity : ComponentActivity() {
     private lateinit var downloader: ModelDownloader
@@ -42,7 +42,7 @@ class ModelDownloadActivity : ComponentActivity() {
             MaterialTheme {
                 ModelDownloadScreen(
                     downloader = downloader,
-                    onDownloadComplete = { finish() }
+                    onDownloadComplete = { finish() },
                 )
             }
         }
@@ -52,7 +52,7 @@ class ModelDownloadActivity : ComponentActivity() {
 @Composable
 fun ModelDownloadScreen(
     downloader: ModelDownloader,
-    onDownloadComplete: () -> Unit
+    onDownloadComplete: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var downloadError by remember { mutableStateOf<String?>(null) }
@@ -74,18 +74,18 @@ fun ModelDownloadScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
         ) {
             Text("Download Gemma 2B Model", style = MaterialTheme.typography.headlineMedium)
             Spacer(modifier = Modifier.height(24.dp))
             Text(
                 "Size: ~2.5GB\nFormat: int8 quantized .tflite\nPurpose: On-device LLM inference",
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(modifier = Modifier.height(24.dp))
             LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(8.dp)
+                modifier = Modifier.fillMaxWidth().height(8.dp),
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
@@ -95,11 +95,12 @@ fun ModelDownloadScreen(
                     onClick = {
                         downloadError = null
                         downloadCompleted = false
-                        downloadJob = scope.launch {
-                            downloader.downloadGemma2B()
-                        }
+                        downloadJob =
+                            scope.launch {
+                                downloader.downloadGemma2B()
+                            }
                     },
-                    enabled = !isDownloading && !downloadCompleted
+                    enabled = !isDownloading && !downloadCompleted,
                 ) {
                     Text(if (downloadCompleted) "Model Downloaded" else "Download Model")
                 }
@@ -108,7 +109,7 @@ fun ModelDownloadScreen(
                         downloadJob?.cancel()
                         downloadJob = null
                     },
-                    enabled = isDownloading
+                    enabled = isDownloading,
                 ) {
                     Text("Cancel")
                 }

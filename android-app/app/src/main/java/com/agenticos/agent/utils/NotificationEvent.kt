@@ -16,5 +16,5 @@ data class NotificationEvent(
     val isCall: Boolean = false,
     val isSms: Boolean = false,
     val sender: String? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
 )

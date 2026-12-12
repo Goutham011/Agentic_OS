@@ -29,7 +29,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class SecretBox(
     private val key: SecretKey,
-    private val aad: ByteArray
+    private val aad: ByteArray,
 ) {
     companion object {
         const val VERSION_GCM = 1
@@ -84,7 +84,7 @@ class SecretBox(
 /**
  * Legacy XOR implementation retained only for one-time migration.
  *
- * The original `Database.kt` XOR-encrypted the passphrase using a key derived
+ * The original `AgenticDatabase.kt` XOR-encrypted the passphrase using a key derived
  * from SHA-256("AgenticOSEncryption${ANDROID_ID}"). This class reproduces that
  * key so that existing on-disk ciphertexts can be decrypted, re-encrypted with
  * AES-256-GCM, and atomically replaced.
@@ -93,22 +93,27 @@ class SecretBox(
  */
 @Deprecated("Migrate to SecretBox AES-GCM; do not use in new code", ReplaceWith("SecretBox"))
 object LegacyXorCrypto {
-    fun encrypt(passphrase: ByteArray, androidId: String): ByteArray {
+    fun encrypt(
+        passphrase: ByteArray,
+        androidId: String,
+    ): ByteArray {
         val key = sha256("AgenticOSEncryption$androidId")
         return passphrase.mapIndexed { i, b ->
             (b.toInt() xor key[i % key.size].toInt()).toByte()
         }.toByteArray()
     }
 
-    fun decrypt(ciphertext: ByteArray, androidId: String): ByteArray {
+    fun decrypt(
+        ciphertext: ByteArray,
+        androidId: String,
+    ): ByteArray {
         val key = sha256("AgenticOSEncryption$androidId")
         return ciphertext.mapIndexed { i, b ->
             (b.toInt() xor key[i % key.size].toInt()).toByte()
         }.toByteArray()
     }
 
-    private fun sha256(value: String): ByteArray =
-        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    private fun sha256(value: String): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
 }
 
 /**
@@ -144,24 +149,26 @@ class DatabaseKeyManager(context: Context) {
     }
 
     private fun generateKey(): SecretKey {
-        val kg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            KeyGenerator.getInstance("AES", "AndroidKeyStore")
-        } else {
-            @Suppress("DEPRECATION")
-            KeyGenerator.getInstance("AES")
-        }
+        val kg =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                KeyGenerator.getInstance("AES", "AndroidKeyStore")
+            } else {
+                @Suppress("DEPRECATION")
+                KeyGenerator.getInstance("AES")
+            }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             @SuppressLint("ObsoleteSdkInt")
-            val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setUserAuthenticationRequired(false)
-                .build()
+            val spec =
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setUserAuthenticationRequired(false)
+                    .build()
             kg.init(spec)
         } else {
             kg.init(256, SecureRandom())
@@ -209,15 +216,16 @@ class DatabaseKeyManager(context: Context) {
         box: SecretBox,
         file: File,
         legacyCiphertext: ByteArray,
-        key: SecretKey
+        key: SecretKey,
     ): ByteArray {
         // Legacy XOR requires ANDROID_ID. If unavailable, fail securely.
-        val androidId = getAndroidId() ?: run {
-            throw SecurityException(
-                "Cannot migrate legacy passphrase: ANDROID_ID unavailable. " +
-                "Manual recovery required — see database migration documentation."
-            )
-        }
+        val androidId =
+            getAndroidId() ?: run {
+                throw SecurityException(
+                    "Cannot migrate legacy passphrase: ANDROID_ID unavailable. " +
+                        "Manual recovery required — see database migration documentation.",
+                )
+            }
 
         val legacyPassphrase = LegacyXorCrypto.decrypt(legacyCiphertext, androidId)
 
@@ -238,7 +246,7 @@ class DatabaseKeyManager(context: Context) {
         try {
             android.provider.Settings.Secure.getString(
                 context.contentResolver,
-                android.provider.Settings.Secure.ANDROID_ID
+                android.provider.Settings.Secure.ANDROID_ID,
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to read ANDROID_ID", e)
@@ -250,7 +258,10 @@ class DatabaseKeyManager(context: Context) {
      * [file]. An interrupted migration can be safely retried — a failed rename
      * never corrupts the existing file.
      */
-    private fun writeAtomically(file: File, data: ByteArray) {
+    private fun writeAtomically(
+        file: File,
+        data: ByteArray,
+    ) {
         val tmp = File(filesDir, "${file.name}.tmp")
         tmp.writeBytes(data)
         tmp.setReadable(true, false)

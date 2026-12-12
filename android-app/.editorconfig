@@ -1,0 +1,27 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+
+# Android Kotlin sources
+[*.{kt,kts}]
+indent_size = 4
+max_line_length = 150
+
+# ktlint (0.49+) disables individual rules via per-rule .editorconfig keys.
+# 'argument-list-wrapping' is a pure formatting rule whose ktlint 1.x parser
+# crashes on one construct in ScreenReaderAccessibilityService.kt; defect
+# detection for that file is covered by detekt instead.
+ktlint_standard_argument-list-wrapping = disabled
+# Compose @Composable functions must start with an uppercase letter by
+# Jetpack Compose convention, which conflicts with this naming rule.
+ktlint_standard_function-naming = disabled
+# Android project imports don't follow standard java/javax/kotlin ordering
+ktlint_standard_import-ordering = disabled
+# The codebase uses idiomatic Android/Room naming (companion `INSTANCE`,
+# SCREAMING_SNAKE constants like `DB_NAME`, underscore-prefixed backing
+# fields) which this rule mis-flags; detekt covers real naming defects.
+ktlint_standard_property-naming = disabled
