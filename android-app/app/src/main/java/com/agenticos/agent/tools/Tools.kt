@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import com.agenticos.agent.agent.KnowledgeGraphService
 import com.agenticos.agent.automation.AutomationTrigger
 import com.agenticos.agent.core.api.BaseTool
 import com.agenticos.agent.core.api.Tool
@@ -128,8 +129,9 @@ class SetAlarmTool(private val context: Context) : BaseTool(
     name = "set_alarm",
     description = "Create an alarm",
     parametersSchema =
-        """{"type":"object","properties":{"time":{"type":"string","format":"HH:mm"},
-            "label":{"type":"string"},"repeat":{"type":"string","enum":["none","daily","weekdays","weekends"]}}}""",
+        """{"type":"object","properties":{"time":{"type":"string","format":"HH:mm"},""" +
+            """ "label":{"type":"string"},""" +
+            """ "repeat":{"type":"string","enum":["none","daily","weekdays","weekends"]}}}""",
     requiresConfirmation = false,
 ) {
     override suspend fun doExecute(params: Map<String, String>): ToolResult {
@@ -158,8 +160,7 @@ class PlayMediaTool(private val context: Context) : BaseTool(
     name = "play_media",
     description = "Play media on YouTube/YouTube Music",
     parametersSchema =
-        """{"type":"object","properties":{"query":{"type":"string"},
-            "source":{"type":"string","enum":["youtube","youtube_music"]}}}""",
+        """{"type":"object","properties":{"query":{"type":"string"},"source":{"type":"string","enum":["youtube","youtube_music"]}}}""",
     requiresConfirmation = false,
 ) {
     override suspend fun doExecute(params: Map<String, String>): ToolResult {
@@ -389,7 +390,10 @@ class GetLocationTool(private val context: Context) : BaseTool(
 
 // ===== TOOL REGISTRY =====
 
-class ToolRegistry(private val context: Context) {
+class ToolRegistry(
+    private val context: Context,
+    private val knowledgeGraphService: KnowledgeGraphService?,
+) {
     private val tools = mutableMapOf<String, Tool>()
 
     init {
@@ -406,6 +410,7 @@ class ToolRegistry(private val context: Context) {
         register(WebSearchTool(context))
         register(SummarizeUrlTool(context))
         register(GetLocationTool(context))
+        knowledgeGraphService?.let { register(it) }
     }
 
     fun register(tool: Tool) {

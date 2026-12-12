@@ -16,8 +16,12 @@ import net.sqlcipher.database.SupportFactory
         AutomationRule::class,
         ConversationMemory::class,
         UserPreference::class,
+        KgEntity::class,
+        KgRelation::class,
+        KgObservation::class,
+        KgEmbedding::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -27,6 +31,8 @@ abstract class AgenticDatabase : RoomDatabase() {
     abstract fun conversationMemoryDao(): ConversationMemoryDao
 
     abstract fun userPreferenceDao(): UserPreferenceDao
+
+    abstract fun knowledgeGraphDao(): KnowledgeGraphDao
 
     companion object {
         @Volatile private var INSTANCE: AgenticDatabase? = null
@@ -60,6 +66,7 @@ abstract class AgenticDatabase : RoomDatabase() {
                 DB_NAME,
             )
                 .openHelperFactory(factory)
+                .fallbackToDestructiveMigration()
                 .build()
         }
     }

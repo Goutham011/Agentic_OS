@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.agenticos.agent.data.AgenticDatabase
+import com.agenticos.agent.tools.ToolRegistry
 import kotlinx.coroutines.flow.first
 
 class AutomationCheckWorker(
@@ -53,7 +54,8 @@ class AutomationCheckWorker(
                 data = mapOf<String, String>("cron" to (rule.cronExpression ?: "")),
             )
 
-        // Execute the rule directly
+        // Execute the rule directly - create minimal tool registry for worker
+        val toolRegistry = ToolRegistry(applicationContext, null)
         try {
             val actions =
                 kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
@@ -63,8 +65,6 @@ class AutomationCheckWorker(
                         ),
                         rule.actionsJson,
                     )
-
-            val toolRegistry = com.agenticos.agent.tools.ToolRegistry(applicationContext)
 
             for (action in actions) {
                 try {
