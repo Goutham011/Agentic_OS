@@ -117,6 +117,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.17.2")
 
+    // Wear OS DataLayer transport (Google Play Services)
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
+
     // MediaPipe LLM (optional on-device reasoning; rule-based fallback when model absent)
     implementation("com.google.mediapipe:tasks-genai:0.10.13")
 
@@ -143,6 +146,8 @@ dependencies {
     // Testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.willowtreeapps.opentest4k:opentest4k:1.3.0")
+    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     androidTestImplementation("com.google.dagger:hilt-android-testing:$hiltVersion")

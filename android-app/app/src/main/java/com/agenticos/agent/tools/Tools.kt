@@ -410,6 +410,10 @@ class ToolRegistry(
         register(WebSearchTool(context))
         register(SummarizeUrlTool(context))
         register(GetLocationTool(context))
+        register(StorageJanitorTool(context))
+        register(BatteryHealthTool(context))
+        register(AppHibernationTool(context))
+        register(PermissionAuditorTool(context))
         knowledgeGraphService?.let { register(it) }
     }
 

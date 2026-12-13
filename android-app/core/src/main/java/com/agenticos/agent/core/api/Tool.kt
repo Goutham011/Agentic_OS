@@ -52,4 +52,30 @@ abstract class BaseTool(
         forEach { (k, v) -> map[k] = JsonPrimitive(v) }
         return JsonObject(map)
     }
+
+    /** Convert Map<String, Any> to JsonObject, serializing values as JSON primitives */
+    protected fun Map<String, Any>.toJsonObjectAny(): JsonObject {
+        val map = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
+        forEach { (k, v) ->
+            map[k] =
+                when (v) {
+                    is String -> JsonPrimitive(v)
+                    is Number -> JsonPrimitive(v)
+                    is Boolean -> JsonPrimitive(v)
+                    is List<*> -> kotlinx.serialization.json.JsonArray(v.map { it as Any }.map { toJsonElement(it) })
+                    else -> JsonPrimitive(v.toString())
+                }
+        }
+        return JsonObject(map)
+    }
+
+    private fun toJsonElement(value: Any?): kotlinx.serialization.json.JsonElement =
+        when (value) {
+            is String -> JsonPrimitive(value)
+            is Number -> JsonPrimitive(value)
+            is Boolean -> JsonPrimitive(value)
+            is List<*> -> kotlinx.serialization.json.JsonArray(value.map { toJsonElement(it) })
+            null -> kotlinx.serialization.json.JsonNull
+            else -> JsonPrimitive(value.toString())
+        }
 }

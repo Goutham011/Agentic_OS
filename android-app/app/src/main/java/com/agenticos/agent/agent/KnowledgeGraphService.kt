@@ -6,9 +6,49 @@ import com.agenticos.agent.data.AgenticDatabase
 import com.agenticos.agent.data.KgEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.JsonArray
+import kotlin.math.sqrt
+
+/**
+ * Vector math and serialization for the knowledge-graph embedding index.
+ *
+ * Wire format: comma-separated floats, e.g. "0.5,-0.25,1.0". Parsed vectors
+ * are expected (but verified) to be L2-normalized; [cosineSimilarity]
+ * normalizes defensively so a malformed or un-normalized vector degrades
+ * to a smaller-but-valid score instead of returning garbage.
+ */
+internal object VectorMath {
+    fun serialize(vector: Array<Float>): String = vector.joinToString(",")
+
+    fun parse(serialized: String?): Array<Float>? {
+        if (serialized.isNullOrBlank()) return null
+        return try {
+            Array(serialized.split(",").size) { i -> serialized.split(",")[i].trim().toFloat() }
+        } catch (_: NumberFormatException) {
+            null
+        }
+    }
+
+    /** Cosine similarity in [-1, 1]; 0f for null, blank, mismatched or all-zero vectors. */
+    fun cosineSimilarity(
+        a: Array<Float>,
+        b: Array<Float>?,
+    ): Float {
+        if (b == null || a.size != b.size) return 0f
+        var dot = 0f
+        var normA = 0f
+        var normB = 0f
+        for (i in a.indices) {
+            dot += a[i] * b[i]
+            normA += a[i] * a[i]
+            normB += b[i] * b[i]
+        }
+        if (normA == 0f || normB == 0f) return 0f
+        return dot / (sqrt(normA) * sqrt(normB))
+    }
+}
 
 /**
  * Knowledge Graph Service
@@ -135,7 +175,8 @@ class KnowledgeGraphService(
     }
 
     private suspend fun semanticSearch(query: String): ToolResult {
-        if (embeddingModel == null) {
+        val model = embeddingModel
+        if (model == null) {
             return ToolResult(
                 name,
                 success = true,
@@ -148,17 +189,17 @@ class KnowledgeGraphService(
             )
         }
 
-        val queryEmbedding = embeddingModel.embed(query)
+        val queryEmbedding = model.embed(query)
         val entities = database.knowledgeGraphDao().queryEntities(null, 100)
 
         val scored = mutableListOf<Pair<KgEntity, Float>>()
         for (entity in entities) {
-            val embedding = database.knowledgeGraphDao().getEmbedding(entity.id)
-            val score = cosineSimilarity(queryEmbedding, embedding?.vector)
+            val embedding = VectorMath.parse(database.knowledgeGraphDao().getEmbedding(entity.id)?.vector)
+            val score = VectorMath.cosineSimilarity(queryEmbedding, embedding)
             scored.add(Pair(entity, score))
         }
 
-        val topMatches = scored.filter { it.second > 0.5f }.sortedByDescending { it.second }.take(10)
+        val topMatches = scored.filter { it.second > SIMILARITY_THRESHOLD }.sortedByDescending { it.second }.take(10)
 
         return ToolResult(
             name,
@@ -184,15 +225,9 @@ class KnowledgeGraphService(
         )
     }
 
-    @Suppress("UnusedParameter", "FunctionParameterNaming")
-    private fun cosineSimilarity(
-        _a: Array<Float>,
-        b: String?,
-    ): Float {
-        if (b == null) return 0.0f
-        // Parse base64-encoded float array and compute similarity
-        // For now, return 0.0f
-        return 0.0f
+    companion object {
+        /** Minimum cosine similarity for a semantic-search hit. */
+        const val SIMILARITY_THRESHOLD = 0.5f
     }
 }
 
@@ -200,7 +235,8 @@ class KnowledgeGraphService(
  * Embedding Model interface
  *
  * Provides vector embeddings for semantic search.
+ * Declared as a fun interface so scripted/test models can be lambdas.
  */
-interface EmbeddingModel {
+fun interface EmbeddingModel {
     fun embed(text: String): Array<Float>
 }

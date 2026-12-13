@@ -19,6 +19,7 @@
     <ID>FunctionNaming:ModelDownloadActivity.kt$@Composable fun ModelDownloadScreen( downloader: ModelDownloader, onDownloadComplete: () -&gt; Unit, )</ID>
     <ID>FunctionOnlyReturningConstant:AgentForegroundService.kt$AgentForegroundService$private fun getRecentNotifications(): String</ID>
     <ID>FunctionOnlyReturningConstant:AgentForegroundService.kt$AgentForegroundService$private fun getScreenContext(): String</ID>
+    <ID>FunctionParameterNaming:PhoneCompanionGateway.kt$PhoneCompanionGateway$_heartbeat: CompanionPayload.Heartbeat</ID>
     <ID>ImplicitDefaultLocale:Tools.kt$SetAlarmTool$String.format("%02d:%02d", hour, minute)</ID>
     <ID>LongMethod:MainActivity.kt$@Composable fun OnboardingScreen( modifier: Modifier, currentStep: Int, steps: List&lt;OnboardingStep&gt;, permissionStates: Map&lt;String, Boolean&gt;, isChecking: Boolean, onNext: () -&gt; Unit, onPrevious: () -&gt; Unit, onRequestPermissions: () -&gt; Unit, onOpenAccessibility: () -&gt; Unit, onOpenNotificationListener: () -&gt; Unit, onOpenUsageStats: () -&gt; Unit, onOpenOverlay: () -&gt; Unit, onOpenExactAlarm: () -&gt; Unit, onStartAssistant: () -&gt; Unit, )</ID>
     <ID>LongMethod:MainActivity.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun HomeAssistantScreen( modifier: Modifier, agentStatus: String, hotwordOn: Boolean, lastResponse: String, awaitingConfirmation: Boolean = false, pendingToolCall: com.agenticos.agent.models.ToolCall? = null, onMic: () -&gt; Unit, onToggleHotword: () -&gt; Unit, onSendText: (String) -&gt; Unit, onStopService: () -&gt; Unit, onRedoSetup: () -&gt; Unit, onConfirm: () -&gt; Unit = {}, onDeny: () -&gt; Unit = {}, )</ID>
@@ -31,6 +32,7 @@
     <ID>NestedBlockDepth:ModelDownloader.kt$ModelDownloader$suspend fun downloadModel( url: String, expectedHash: String, outputFile: File, ): Boolean</ID>
     <ID>NestedBlockDepth:ToolValidation.kt$UrlSecurityGuard$fun isInternalHost(host: String): Boolean</ID>
     <ID>ReturnCount:CronParser.kt$CronParser$private fun matchesField( field: String, value: Int, ): Boolean</ID>
+    <ID>ReturnCount:DesktopWebSocketTransport.kt$DesktopWebSocketTransport$suspend fun send(message: CompanionMessage): Boolean</ID>
     <ID>ReturnCount:ModelDownloader.kt$ModelDownloader$suspend fun downloadModel( url: String, expectedHash: String, outputFile: File, ): Boolean</ID>
     <ID>ReturnCount:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService$private fun findAndScroll( node: AccessibilityNodeInfo, direction: Int, depth: Int, ): Boolean</ID>
     <ID>ReturnCount:ScreenReaderAccessibilityService.kt$ScreenReaderAccessibilityService$private fun findAndSetText( node: AccessibilityNodeInfo, text: String, depth: Int, ): Boolean</ID>
@@ -45,6 +47,8 @@
     <ID>SwallowedException:ToolValidation.kt$UrlSecurityGuard$e: Exception</ID>
     <ID>SwallowedException:VoiceManager.kt$HotwordDetector$e: Exception</ID>
     <ID>SwallowedException:VoiceManager.kt$VoiceManager$e: TimeoutCancellationException</ID>
+    <ID>SwallowedException:WearableDataLayerTransport.kt$WearableDataLayerTransport$e: CancellationException</ID>
+    <ID>SwallowedException:WearableDataLayerTransport.kt$WearableDataLayerTransport$e: TimeoutException</ID>
     <ID>ThrowsCount:DatabaseKeyManager.kt$SecretBox$fun decrypt(ciphertext: ByteArray): ByteArray</ID>
     <ID>TooGenericExceptionCaught:AgentForegroundService.kt$AgentForegroundService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AutomationCheckWorker.kt$AutomationCheckWorker$e: Exception</ID>
