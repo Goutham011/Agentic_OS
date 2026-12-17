@@ -1,6 +1,5 @@
 package com.agenticos.agent.voice
 
-import ai.picovoice.porcupine.Porcupine
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -14,8 +13,13 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.os.Looper
 import androidx.core.content.ContextCompat
-import com.agenticos.agent.BuildConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,7 +28,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 class VoiceManager(private val context: Context) {
@@ -32,6 +39,8 @@ class VoiceManager(private val context: Context) {
         private const val TAG = "VoiceManager"
         private const val TTS_READY_WAIT_MS = 5_000L
         private const val COMMAND_LISTEN_TIMEOUT_MS = 30_000L
+        private const val SAMPLE_RATE = 16000
+        private const val FEATURE_DIM = 80
     }
 
     @Volatile
@@ -39,6 +48,7 @@ class VoiceManager(private val context: Context) {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    @Volatile
     private var isListening = false
     private val ttsQueue = Channel<String>(capacity = 10)
     private val recognitionChannel = Channel<String>(capacity = 1)
@@ -49,11 +59,9 @@ class VoiceManager(private val context: Context) {
 
     // TTS processor coroutine scope for proper cleanup
     private var ttsProcessorJob: Job? = null
-    private var _isTTSProcessorActive = false
 
     init {
         initTTS()
-        initSpeechRecognizer()
         startTTSProcessor()
     }
 
@@ -70,27 +78,35 @@ class VoiceManager(private val context: Context) {
                     // Set speech rate and pitch
                     tts?.setSpeechRate(1.0f)
                     tts?.setPitch(1.0f)
+                } else {
+                    Log.w(TAG, "TTS initialization failed")
                 }
             }
 
-        tts?.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String) {
-                    currentUtteranceId = utteranceId
-                }
+        tts?.setOnUtteranceProgressListener(TtsProgressListener())
+    }
 
-                override fun onDone(utteranceId: String) {
-                    if (utteranceId == currentUtteranceId) currentUtteranceId = null
-                }
+    /**
+     * TTS progress listener. Uses the deprecated String-based UtteranceProgressListener API
+     * (required on pre-Android 14 devices) and tracks utterance state.
+     */
+    @Suppress("DEPRECATION")
+    private inner class TtsProgressListener : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String) {
+            currentUtteranceId = utteranceId
+        }
 
-                override fun onError(utteranceId: String) {
-                    if (utteranceId == currentUtteranceId) currentUtteranceId = null
-                }
-            },
-        )
+        override fun onDone(utteranceId: String) {
+            if (utteranceId == currentUtteranceId) currentUtteranceId = null
+        }
+
+        override fun onError(utteranceId: String) {
+            if (utteranceId == currentUtteranceId) currentUtteranceId = null
+        }
     }
 
     private fun initSpeechRecognizer() {
+        if (speechRecognizer != null) return // already initialized
         if (!SpeechRecognizer.isRecognitionAvailable(context)) return
 
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
@@ -130,8 +146,15 @@ class VoiceManager(private val context: Context) {
         )
     }
 
+    private fun ensureSpeechRecognizerInitialized() {
+        // Must be called on main thread
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            throw IllegalStateException("SpeechRecognizer must be initialized on the main thread")
+        }
+        initSpeechRecognizer()
+    }
+
     private fun startTTSProcessor() {
-        _isTTSProcessorActive = true
         ttsProcessorJob =
             CoroutineScope(Dispatchers.IO).launch {
                 for (text in ttsQueue) {
@@ -148,46 +171,59 @@ class VoiceManager(private val context: Context) {
                                 putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
                             }
                         engine.speak(text, TextToSpeech.QUEUE_ADD, params, utteranceId)
+                    } else if (!isActive) {
+                        // TTS not ready but coroutine cancelled, skip
+                        break
                     }
                 }
-                _isTTSProcessorActive = false
             }
     }
 
     // ===== PUBLIC API =====
 
     /** Start listening for a single command (after hotword) */
-    suspend fun listenForCommand(): String =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
-            if (speechRecognizer == null) return@withContext "ERROR: SpeechRecognizer not available"
-
-            val intent =
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Listening...")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
-                }
-
-            isListening = true
-            speechRecognizer?.startListening(intent)
-
-            return@withContext try {
-                withTimeout(COMMAND_LISTEN_TIMEOUT_MS) {
-                    recognitionChannel.receive()
-                }
-            } catch (e: TimeoutCancellationException) {
-                "ERROR: Speech recognition timed out"
-            } finally {
-                isListening = false
-            }
+    suspend fun listenForCommand(): String {
+        // SpeechRecognizer must be initialized on the main thread
+        withContext(Dispatchers.Main) {
+            ensureSpeechRecognizerInitialized()
         }
 
+        if (speechRecognizer == null) return "ERROR: SpeechRecognizer not available"
+
+        // Drain any stale messages from previous sessions
+        while (recognitionChannel.tryReceive().isSuccess) { /* discard */ }
+
+        val intent =
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Listening...")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
+            }
+
+        isListening = true
+        speechRecognizer?.startListening(intent)
+
+        return try {
+            withTimeout(COMMAND_LISTEN_TIMEOUT_MS) {
+                recognitionChannel.receive()
+            }
+        } catch (e: TimeoutCancellationException) {
+            speechRecognizer?.stopListening()
+            "ERROR: Speech recognition timed out"
+        } finally {
+            isListening = false
+            speechRecognizer?.stopListening()
+        }
+    }
+
     /**
-     * Start Porcupine hotword detection.
-     * Returns false and calls [onUnavailable] if unconfigured or lacking RECORD_AUDIO.
+     * Start sherpa-onnx keyword detection.
+     * Returns false and calls [onUnavailable] if lacking RECORD_AUDIO.
+     * Note: This initialization copies model files to internal storage and creates the native
+     * KeywordSpotter instance. Call from a background thread to avoid UI jank.
      */
     @Synchronized
     fun startHotwordDetection(
@@ -195,10 +231,6 @@ class VoiceManager(private val context: Context) {
         onUnavailable: (String) -> Unit = {},
     ): Boolean {
         if (hotwordDetector != null) return true
-        if (BuildConfig.PICOVOICE_ACCESS_KEY.isBlank()) {
-            onUnavailable("Porcupine not configured: set PICOVOICE_ACCESS_KEY in gradle.properties")
-            return false
-        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -206,20 +238,20 @@ class VoiceManager(private val context: Context) {
             return false
         }
         return try {
-            val detector =
-                HotwordDetector(
-                    context = context,
-                    accessKey = BuildConfig.PICOVOICE_ACCESS_KEY,
-                    keywordName = BuildConfig.PICOVOICE_KEYWORD,
-                    onHotword = onHotword,
-                )
+            val detector = HotwordDetector(
+                context = context,
+                sampleRate = SAMPLE_RATE,
+                featureDim = FEATURE_DIM,
+                tag = TAG,
+                onHotword = onHotword,
+            )
             detector.start()
             hotwordDetector = detector
-            Log.d(TAG, "Hotword detection started")
+            Log.d(TAG, "Hotword detection started (sherpa-onnx)")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start hotword detection", e)
-            onUnavailable("Porcupine engine failed to start: ${e.message}")
+            onUnavailable("sherpa-onnx engine failed to start: ${e.message}")
             false
         }
     }
@@ -237,7 +269,7 @@ class VoiceManager(private val context: Context) {
         hotwordDetector = null
     }
 
-    /** Whether the Porcupine detector is currently running. */
+    /** Whether the sherpa-onnx detector is currently running. */
     @Synchronized
     fun isHotwordActive(): Boolean = hotwordDetector != null
 
@@ -251,10 +283,12 @@ class VoiceManager(private val context: Context) {
     /** Interrupt current speech */
     fun stopSpeaking() {
         tts?.stop()
+        // Note: TextToSpeech.stop() stops current utterance; it doesn't have a flush() method
         currentUtteranceId = null
-        // Clear queue
-        while (!ttsQueue.isClosedForSend) {
-            ttsQueue.tryReceive()?.let { /* discard */ } ?: break
+        // Clear queue by draining all items
+        while (true) {
+            val result = ttsQueue.tryReceive()
+            if (result.isFailure) break
         }
     }
 
@@ -276,8 +310,9 @@ class VoiceManager(private val context: Context) {
         tts?.setPitch(pitch.coerceIn(0.5f, 2.0f))
     }
 
-    /** Shutdown */
+    /** Shutdown - releases all resources including hotword detector */
     fun shutdown() {
+        stopHotwordDetection()
         ttsProcessorJob?.cancel()
         ttsProcessorJob = null
         speechRecognizer?.destroy()
@@ -290,37 +325,73 @@ class VoiceManager(private val context: Context) {
 }
 
 /**
- * Porcupine-backed hotword detector owning AudioRecord and thread.
+ * sherpa-onnx backed keyword spotter owning AudioRecord and thread.
+ * Uses file-based model loading (copies assets to internal storage).
  */
 private class HotwordDetector(
     context: Context,
-    accessKey: String,
-    private val keywordName: String,
+    private val sampleRate: Int,
+    private val featureDim: Int,
+    private val tag: String,
     private val onHotword: (String) -> Unit,
 ) {
-    private val porcupine: Porcupine =
-        Porcupine.Builder()
-            .setAccessKey(accessKey)
-            .setKeyword(resolveKeyword(keywordName))
-            .setSensitivity(0.6f)
-            .build(context)
-
+    private val keywordSpotter: KeywordSpotter
     private var audioRecord: AudioRecord? = null
     private var thread: Thread? = null
+    private var stream: OnlineStream? = null
 
     @Volatile
     private var running = false
 
-    private fun resolveKeyword(name: String): Porcupine.BuiltInKeyword =
-        try {
-            Porcupine.BuiltInKeyword.valueOf(name.trim().uppercase())
-        } catch (e: Exception) {
-            Porcupine.BuiltInKeyword.JARVIS
+    init {
+        // Copy model files from assets to filesDir for sherpa-onnx file-based loading
+        val filesDir = context.filesDir
+        val encoderFile = copyAssetToFile(context, "encoder.onnx", File(filesDir, "encoder.onnx"))
+        val decoderFile = copyAssetToFile(context, "decoder.onnx", File(filesDir, "decoder.onnx"))
+        val joinerFile = copyAssetToFile(context, "joiner.onnx", File(filesDir, "joiner.onnx"))
+        val tokensFile = copyAssetToFile(context, "tokens.txt", File(filesDir, "tokens.txt"))
+        val keywordsFile = copyAssetToFile(context, "keywords.txt", File(filesDir, "keywords.txt"))
+
+        val config = KeywordSpotterConfig(
+            featConfig = com.k2fsa.sherpa.onnx.FeatureConfig(sampleRate = sampleRate, featureDim = featureDim),
+            modelConfig = OnlineModelConfig(
+                transducer = OnlineTransducerModelConfig(
+                    encoder = encoderFile.absolutePath,
+                    decoder = decoderFile.absolutePath,
+                    joiner = joinerFile.absolutePath,
+                ),
+                tokens = tokensFile.absolutePath,
+                numThreads = 1,
+                provider = "cpu",
+                modelType = "zipformer",
+            ),
+            maxActivePaths = 4,
+            keywordsFile = keywordsFile.absolutePath,
+            keywordsScore = 1.0f,
+            keywordsThreshold = 0.25f,
+            numTrailingBlanks = 1,
+        )
+
+        // Use file-based constructor (not assetManager, since we use absolute paths)
+        keywordSpotter = KeywordSpotter(config = config)
+    }
+
+    private fun copyAssetToFile(context: Context, assetName: String, destFile: File): File {
+        // Use atomic write: write to temp file then rename for crash safety
+        if (destFile.exists()) return destFile
+        val tempFile = File(destFile.parentFile, "${destFile.name}.tmp")
+        context.assets.open(assetName).use { input ->
+            FileOutputStream(tempFile).use { output ->
+                input.copyTo(output)
+            }
         }
+        if (tempFile.renameTo(destFile)) {
+            return destFile
+        }
+        throw IllegalStateException("Failed to commit $tempFile to $destFile")
+    }
 
     fun start() {
-        val sampleRate = porcupine.sampleRate
-        val frameLength = porcupine.frameLength
         val minBuffer =
             AudioRecord.getMinBufferSize(
                 sampleRate,
@@ -333,24 +404,40 @@ private class HotwordDetector(
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuffer, frameLength * 4),
+                maxOf(minBuffer, 512),
             ).apply { startRecording() }
+
+        stream = keywordSpotter.createStream()
 
         running = true
         thread =
             Thread({
-                val pcm = ShortArray(frameLength)
+                val buffer = ShortArray(512)
                 while (running) {
-                    val read = audioRecord?.read(pcm, 0, pcm.size) ?: -1
-                    if (read == pcm.size) {
-                        try {
-                            if (porcupine.process(pcm) >= 0) onHotword(keywordName)
-                        } catch (e: Exception) {
-                            break
+                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                    if (read == buffer.size) {
+                        val floatBuffer = buffer.map { it.toFloat() / 32768.0f }.toFloatArray()
+                        // API: acceptWaveform(samples: FloatArray, sampleRate: Int)
+                        stream?.acceptWaveform(floatBuffer, sampleRate)
+
+                        while (keywordSpotter.isReady(stream!!)) {
+                            keywordSpotter.decode(stream!!)
                         }
+
+                        val result = keywordSpotter.getResult(stream!!)
+                        // result is KeywordSpotterResult(keyword: String, ...)
+                        val keyword = result.keyword
+                        if (keyword.isNotEmpty()) {
+                            onHotword(keyword)
+                            keywordSpotter.reset(stream!!)
+                        }
+                    } else if (read < 0) {
+                        // Audio read error, stop the thread
+                        Log.w(tag, "Audio read error: $read")
+                        break
                     }
                 }
-            }, "HotwordDetector").apply { start() }
+            }, "SherpaKwsDetector").apply { start() }
     }
 
     fun stop() {
@@ -362,9 +449,16 @@ private class HotwordDetector(
             }
         }
         thread = null
-        audioRecord?.stop()
-        audioRecord?.release()
+        audioRecord?.apply {
+            try {
+                stop()
+                release()
+            } catch (_: Exception) {
+            }
+        }
         audioRecord = null
-        porcupine.delete()
+        stream?.release()
+        stream = null
+        keywordSpotter.release()
     }
 }

@@ -79,9 +79,11 @@
 -keep class com.google.mediapipe.** { *; }
 -dontwarn com.google.mediapipe.**
 
-# Keep Porcupine classes
--keep class ai.picovoice.** { *; }
--dontwarn ai.picovoice.**
+# Keep sherpa-onnx / ONNX Runtime classes (required for release minify)
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-dontwarn com.k2fsa.sherpa.onnx.**
 
 # Keep Jsoup classes
 -keep class org.jsoup.** { *; }

@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("kotlin-kapt")
     id("com.google.dagger.hilt.android")
-    id("org.jetbrains.kotlin.plugin.serialization") version "1.9.23"
+    id("org.jetbrains.kotlin.plugin.serialization") version "1.9.22"
     id("org.jlleitschuh.gradle.ktlint") version "12.2.0"
     id("io.gitlab.arturbosch.detekt")
 }
@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.agenticos.agent"
-        minSdk = 29
+        minSdk = 31
         targetSdk = 34
         versionCode = (findProperty("VERSION_CODE") as? String)?.toIntOrNull() ?: 1
         versionName = (findProperty("versionName") as? String) ?: "1.0.0"
@@ -22,9 +22,8 @@ android {
 
         // BuildConfig fields for model configuration
         buildConfigField("String", "GEMMA_2B_MODEL_HASH", "\"${findProperty("GEMMA_2B_MODEL_HASH") ?: ""}\"")
-        val picovoiceKey = findProperty("PICOVOICE_ACCESS_KEY") ?: System.getenv("PICOVOICE_ACCESS_KEY") ?: ""
-        buildConfigField("String", "PICOVOICE_ACCESS_KEY", "\"$picovoiceKey\"")
-        buildConfigField("String", "PICOVOICE_KEYWORD", "\"${findProperty("PICOVOICE_KEYWORD") ?: "jarvis"}\"")
+        val hfToken = findProperty("HF_MODEL_TOKEN") ?: System.getenv("HF_MODEL_TOKEN") ?: ""
+        buildConfigField("String", "HF_MODEL_TOKEN", "\"$hfToken\"")
 
         javaCompileOptions {
             annotationProcessorOptions {
@@ -123,6 +122,9 @@ dependencies {
     // MediaPipe LLM (optional on-device reasoning; rule-based fallback when model absent)
     implementation("com.google.mediapipe:tasks-genai:0.10.13")
 
+    // sherpa-onnx for on-device wake word detection (Keyword Spotter)
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5")
+
     // Material Components
     implementation("com.google.android.material:material:1.11.0")
 
@@ -133,9 +135,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.02.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.0")
-
-    // Porcupine (Wake Word)
-    implementation("ai.picovoice:porcupine-android:3.0.1")
 
     // Serialization
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")

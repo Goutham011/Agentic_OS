@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -14,14 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumentation tests for the Porcupine wake-word pipeline in [VoiceManager].
- *
- * Behaviour without a configured access key (the normal CI state):
- *  - startHotwordDetection returns false and reports "not configured"
- *  - no crash, no fake detection events, stop/shutdown stay safe
- *
- * Behaviour with a configured key (developer machines, real device):
- *  - engine start/stop cycle works and resources are released
+ * Instrumentation tests for the sherpa-onnx keyword spotting pipeline in [VoiceManager].
  */
 @RunWith(AndroidJUnit4::class)
 class WakeWordInstrumentedTest {
@@ -34,30 +27,10 @@ class WakeWordInstrumentedTest {
         voiceManager = VoiceManager(context)
     }
 
-    @Test
-    fun testStartWithoutAccessKeyReportsUnavailable() {
-        if (com.agenticos.agent.BuildConfig.PICOVOICE_ACCESS_KEY.isNotBlank()) {
-            // Key is configured on this machine; skip the "missing key" path.
-            return
-        }
-
-        var reportedReason: String? = null
-        val started =
-            voiceManager.startHotwordDetection(
-                onHotword = {
-                    fail("No detection event may fire when the engine is unavailable")
-                },
-                onUnavailable = { reportedReason = it },
-            )
-
-        assertFalse("startHotwordDetection must return false when the key is missing", started)
-        assertNotNull(
-            "The unavailable reason must be reported, never silent",
-            reportedReason,
-        )
-        assertTrue(
-            reportedReason?.contains("not configured", ignoreCase = true) == true,
-        )
+    @After
+    fun tearDown() {
+        // Always clean up resources after each test
+        voiceManager.shutdown()
     }
 
     @Test
@@ -69,51 +42,40 @@ class WakeWordInstrumentedTest {
 
     @Test
     fun testShutdownIsSafe() {
+        // Shutdown should complete without exception after voice manager creation
         voiceManager.shutdown()
+        // Verify post-shutdown state
+        assertFalse("Hotword should not be active after shutdown", voiceManager.isHotwordActive())
+        assertFalse("Should not be speaking after shutdown", voiceManager.isSpeaking())
     }
 
     @Test
     fun testDoubleStartDoesNotCreateSecondEngine() {
-        if (com.agenticos.agent.BuildConfig.PICOVOICE_ACCESS_KEY.isNotBlank()) {
-            val started =
-                voiceManager.startHotwordDetection(
-                    onHotword = { },
-                    onUnavailable = { },
-                )
-            if (started) {
-                // Second call must return the existing detector's state,
-                // not spin up a parallel AudioRecord.
-                val second =
-                    voiceManager.startHotwordDetection(
-                        onHotword = { },
-                        onUnavailable = { },
-                    )
-                assertEquals(started, second)
-                voiceManager.stopHotwordDetection()
-            }
-        } else {
-            // Without a key, both calls must fail identically and no engine exists.
-            val first = voiceManager.startHotwordDetection(onHotword = {})
-            val second = voiceManager.startHotwordDetection(onHotword = {})
-            assertEquals(first, second)
-            assertFalse(second)
-        }
+        val first =
+            voiceManager.startHotwordDetection(
+                onHotword = { },
+                onUnavailable = { },
+            )
+        // Second call must return the existing detector's state
+        val second =
+            voiceManager.startHotwordDetection(
+                onHotword = { },
+                onUnavailable = { },
+            )
+        assertEquals(first, second)
+        voiceManager.stopHotwordDetection()
     }
 
     @Test
     fun testMicrophonePermissionGate() {
         // If the test harness has no RECORD_AUDIO permission the start path
-        // must refuse cleanly even when a key is configured.
+        // must refuse cleanly.
         val hasMicPermission =
             context.checkSelfPermission(
                 android.Manifest.permission.RECORD_AUDIO,
             ) == PackageManager.PERMISSION_GRANTED
 
-        if (com.agenticos.agent.BuildConfig.PICOVOICE_ACCESS_KEY.isBlank() || hasMicPermission) {
-            // Key-missing case is covered by testStartWithoutAccessKeyReportsUnavailable;
-            // and when permission is present the permission gate trivially passes.
-            return
-        }
+        if (hasMicPermission) return
 
         var reason: String? = null
         val started =
@@ -126,5 +88,49 @@ class WakeWordInstrumentedTest {
             "Reason must mention the permission",
             reason?.contains("permission", ignoreCase = true) == true,
         )
+    }
+
+    @Test
+    fun testModelAssetsExist() {
+        // All sherpa-onnx model assets must be present and non-empty,
+        // otherwise HotwordDetector fails on first start on device.
+        val requiredAssets = listOf("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "keywords.txt")
+        for (name in requiredAssets) {
+            val size = context.assets.open(name).use { it.available().toLong() }
+            assertTrue("$name must exist in assets with content", size > 0)
+        }
+
+        // keywords.txt must contain the jarvis wake word
+        val keywords =
+            context.assets.open("keywords.txt").bufferedReader().readText()
+                .lineSequence().filter { it.isNotBlank() }.toList()
+        assertTrue("keywords.txt must list a wake word", keywords.any { it.contains("jarvis") })
+    }
+
+    @Test
+    fun testHotwordDetectionStartsWhenPermissionGranted() {
+        // Skip if mic permission not granted (handled by permission gate test)
+        val hasMicPermission =
+            context.checkSelfPermission(
+                android.Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasMicPermission) return
+
+        var unavailableReason: String? = null
+        val started =
+            voiceManager.startHotwordDetection(
+                onHotword = { /* detection events are async; none expected during this test */ },
+                onUnavailable = { unavailableReason = it },
+            )
+
+        if (!started) {
+            fail("Hotword detection should start with RECORD_AUDIO permission, reason: $unavailableReason")
+        }
+
+        assertTrue("Hotword should be active after successful start", voiceManager.isHotwordActive())
+
+        voiceManager.stopHotwordDetection()
+        assertFalse("Hotword should not be active after stop", voiceManager.isHotwordActive())
     }
 }

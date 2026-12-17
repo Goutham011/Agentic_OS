@@ -52,7 +52,52 @@ abstract class AgenticDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AgenticDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
+                INSTANCE ?: buildDatabaseWithFallback(context).also { INSTANCE = it }
+            }
+        }
+
+        /** In-memory fallback (no encryption, no persistence) for disaster recovery. */
+        fun getInMemoryInstance(context: Context): AgenticDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.inMemoryDatabaseBuilder(
+                    context.applicationContext,
+                    AgenticDatabase::class.java,
+                )
+                    .allowMainThreadQueries()
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { INSTANCE = it as AgenticDatabase }
+            }
+        }
+
+        private fun buildDatabaseWithFallback(context: Context): AgenticDatabase {
+            return try {
+                val db = buildDatabase(context)
+                // Force-open to verify passphrase NOW (not lazily on background thread later)
+                db.openHelper.writableDatabase.close()
+                db
+            } catch (e: Exception) {
+                android.util.Log.w("AgenticDatabase", "Encrypted database failed, deleting files and retrying", e)
+                // Delete corrupted files
+                val filesDir = context.filesDir
+                listOf("db_passphrase.key", "agentic_database", "agentic_database-wal", "agentic_database-shm")
+                    .forEach { java.io.File(filesDir, it).delete() }
+                // Retry once with fresh files
+                try {
+                    val db = buildDatabase(context)
+                    db.openHelper.writableDatabase.close()
+                    db
+                } catch (e2: Exception) {
+                    android.util.Log.e("AgenticDatabase", "Encrypted database retry failed, using in-memory fallback", e2)
+                    // Last resort: in-memory database
+                    Room.inMemoryDatabaseBuilder(
+                        context.applicationContext,
+                        AgenticDatabase::class.java,
+                    )
+                        .allowMainThreadQueries()
+                        .fallbackToDestructiveMigration()
+                        .build()
+                }
             }
         }
 

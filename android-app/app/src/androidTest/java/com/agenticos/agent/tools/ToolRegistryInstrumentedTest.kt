@@ -31,7 +31,7 @@ class ToolRegistryInstrumentedTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        registry = ToolRegistry(context)
+        registry = ToolRegistry(context, knowledgeGraphService = null)
     }
 
     private fun expectedToolNames() =
@@ -39,13 +39,15 @@ class ToolRegistryInstrumentedTest {
             "open_app", "list_apps", "send_sms", "read_sms", "make_call",
             "set_alarm", "play_media", "toggle_wifi", "toggle_bluetooth",
             "set_ringer_mode", "web_search", "summarize_url", "get_location",
+            "storage_janitor", "battery_health", "app_hibernation", "permission_auditor",
         )
 
     // ===== Registration =====
 
     @Test
-    fun testAll13ToolsRegistered() {
-        assertEquals(13, registry.getAll().size)
+    fun testAllBaseToolsRegistered() {
+        // 17 base tools (knowledge graph tool only registered when a KnowledgeGraphService is provided)
+        assertEquals(17, registry.getAll().size)
         for (name in expectedToolNames()) {
             assertNotNull("Tool $name missing from registry", registry.get(name))
         }
@@ -66,7 +68,7 @@ class ToolRegistryInstrumentedTest {
                 "toggle_wifi", "toggle_bluetooth", "set_ringer_mode", "get_location",
             )
         for (name in permissionGated) {
-            val tool = registry.get(name) ?: continue
+            requireNotNull(registry.get(name)) { "Tool $name must be registered" }
             // A test device/emulator without granted runtime permissions must refuse
             val result =
                 runBlocking {
@@ -100,7 +102,7 @@ class ToolRegistryInstrumentedTest {
         val parsed = Json.parseToJsonElement(json)
         assertTrue("Schema should be a JSON array", parsed is kotlinx.serialization.json.JsonArray)
         val array = parsed as kotlinx.serialization.json.JsonArray
-        assertEquals(13, array.size)
+        assertEquals(17, array.size)
     }
 
     // ===== Input validation (no permission required for these tools) =====

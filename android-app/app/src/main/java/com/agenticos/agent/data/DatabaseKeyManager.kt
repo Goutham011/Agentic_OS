@@ -47,12 +47,13 @@ class SecretBox(
      * Encrypts [plaintext] and returns a versioned, self-describing ciphertext.
      */
     fun encrypt(plaintext: ByteArray): ByteArray {
-        val iv = ByteArray(IV_LENGTH)
-        SecureRandom().nextBytes(iv)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        // Android Keystore doesn't support caller-provided IVs for GCM mode.
+        // Let the cipher generate the IV internally.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         cipher.updateAAD(aad)
         val ciphertextAndTag = cipher.doFinal(plaintext)
+        val iv = cipher.iv
         return byteArrayOf(VERSION_GCM.toByte()) + iv + ciphertextAndTag
     }
 

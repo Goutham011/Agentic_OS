@@ -16,7 +16,8 @@ class AutomationCheckWorker(
         private const val TAG = "AutomationCheckWorker"
     }
 
-    private val database = AgenticDatabase.getInstance(applicationContext)
+    private val database: AgenticDatabase
+        get() = getDatabaseWithFallback(applicationContext)
 
     override suspend fun doWork(): Result {
         return try {
@@ -43,6 +44,15 @@ class AutomationCheckWorker(
         } catch (e: Exception) {
             Log.e(TAG, "Error checking automation rules", e)
             Result.retry()
+        }
+    }
+
+    private fun getDatabaseWithFallback(context: Context): AgenticDatabase {
+        return try {
+            AgenticDatabase.getInstance(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Database init failed in worker, using in-memory fallback", e)
+            AgenticDatabase.getInMemoryInstance(context)
         }
     }
 

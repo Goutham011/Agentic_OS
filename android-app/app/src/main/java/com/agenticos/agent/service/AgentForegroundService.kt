@@ -65,13 +65,12 @@ class AgentForegroundService : Service() {
         const val EXTRA_CONFIRM_REQUIRED = "confirm_required"
         const val EXTRA_STATUS = "status"
 
-        // Foreground service type names in the manifest ("microphone|location|dataSync")
+        // Foreground service type names in the manifest ("microphone|dataSync")
         // are parsed by the platform into its own flag values; using the official
         // Service constants keeps code and manifest in lockstep.
         @Suppress("DEPRECATION")
         private val FGS_TYPES =
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
                 android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
     }
 
@@ -82,8 +81,8 @@ class AgentForegroundService : Service() {
 
     @Inject lateinit var automationEngine: AutomationEngine
 
-    // Nullable to handle initialization failures
-    private var database: AgenticDatabase? = null
+    // Database with Hilt fallback (never null - provider handles recovery)
+    @Inject lateinit var database: AgenticDatabase
 
     @Inject lateinit var llmManager: LLMManager
 
@@ -158,7 +157,16 @@ class AgentForegroundService : Service() {
             // Start wake word detection so the agent can be invoked from the
             // lock screen / background. No-op (with a log) if the Porcupine
             // access key is not configured or RECORD_AUDIO is missing.
-            startHotwordIfIdle()
+            // DISABLED on emulator: sherpa-onnx native lib crashes (OOM/SIGSEGV).
+            // Enable on real device by removing this condition.
+            val isEmulator = Build.FINGERPRINT.contains("generic") || Build.FINGERPRINT.contains("emulator") ||
+                Build.MODEL.contains("Emulator") || Build.MODEL.contains("Android SDK built for") ||
+                Build.HARDWARE.contains("goldfish") || Build.HARDWARE.contains("ranchu")
+            if (isEmulator) {
+                Log.w(TAG, "Emulator detected (fingerprint=${Build.FINGERPRINT}, model=${Build.MODEL}, hardware=${Build.HARDWARE}) - skipping hotword detection")
+            } else {
+                startHotwordIfIdle()
+            }
 
             isInitialized = true
             Log.d(TAG, "AgentForegroundService initialized successfully")
@@ -171,18 +179,8 @@ class AgentForegroundService : Service() {
 
     private fun initializeComponents(): Boolean {
         try {
-            // Initialize database (may fail on some devices)
-            database =
-                try {
-                    AgenticDatabase.getInstance(this)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Database initialization failed, continuing without persistence", e)
-                    null
-                }
-
-            // Hilt-injected dependencies are available (agentEngine, voiceManager,
-            // automationEngine, llmManager, toolRegistry).
-            // No manual instantiation needed (ARC-2).
+            // Database is injected via Hilt with fallback (never null)
+            // No manual initialization needed (ARC-2)
 
             setupConversationChannel()
 
@@ -192,6 +190,10 @@ class AgentForegroundService : Service() {
             return false
         }
     }
+
+    /** @deprecated Database recovery is now handled by Hilt provider fallback. */
+    @Deprecated("Database recovery is now handled by Hilt provider fallback", ReplaceWith(""))
+    private fun recoverDatabase(): Boolean = true
 
     private fun showErrorNotification(message: String) {
         try {
@@ -531,16 +533,19 @@ class AgentForegroundService : Service() {
             hotwordEnabled.set(true)
             return
         }
-        val started =
-            voiceManager.startHotwordDetection({ keywordName: String ->
-                scope.launch(Dispatchers.Default) {
-                    startListening()
+        // Must NOT run on main thread: copies model assets, initializes native lib, starts AudioRecord
+        scope.launch(Dispatchers.IO) {
+            val started =
+                voiceManager.startHotwordDetection({ keywordName: String ->
+                    scope.launch(Dispatchers.Default) {
+                        startListening()
+                    }
+                }) { reason ->
+                    Log.w(TAG, "Hotword detection unavailable: $reason")
                 }
-            }) { reason ->
-                Log.w(TAG, "Hotword detection unavailable: $reason")
-            }
-        hotwordEnabled.set(started)
-        if (started) broadcastStatus("hotword_enabled")
+            hotwordEnabled.set(started)
+            if (started) broadcastStatus("hotword_enabled")
+        }
     }
 
     fun toggleHotword() {

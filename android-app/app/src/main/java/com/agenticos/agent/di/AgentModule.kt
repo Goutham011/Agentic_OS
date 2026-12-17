@@ -52,7 +52,7 @@ object AgentModule {
     @Singleton
     fun provideAgenticDatabase(
         @ApplicationContext context: Context,
-    ): AgenticDatabase = AgenticDatabase.getInstance(context)
+    ): AgenticDatabase = createDatabaseWithFallback(context)
 
     @Provides
     @Singleton
@@ -110,4 +110,12 @@ object AgentModule {
         @ApplicationContext context: Context,
         agentEngine: AgentEngine,
     ): CompanionGateway = PhoneCompanionGateway(context, agentEngine)
+
+    /**
+     * Provides the database with automatic fallback to in-memory if encrypted DB fails.
+     * All corruption recovery is handled inside AgenticDatabase.getInstance().
+     */
+    private fun createDatabaseWithFallback(context: Context): AgenticDatabase {
+        return AgenticDatabase.getInstance(context)
+    }
 }

@@ -15,27 +15,20 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -48,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,7 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +69,11 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.agenticos.agent.core.api.ToolCall
 import com.agenticos.agent.core.api.ToolResult
 import com.agenticos.agent.service.AgentForegroundService
+import com.agenticos.agent.ui.home.HomeAssistantScreen
+import com.agenticos.agent.ui.onboarding.OnboardingScreen
+import com.agenticos.agent.ui.onboarding.OnboardingStep
+import com.agenticos.agent.ui.onboarding.OnboardingSteps
+import com.agenticos.agent.ui.theme.AgenticTheme
 import com.agenticos.agent.utils.JsonProvider
 import kotlinx.coroutines.launch
 import kotlin.collections.buildList
@@ -214,46 +214,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    private val steps =
-        listOf(
-            OnboardingStep(
-                0, "welcome", "Welcome",
-                "Welcome to Agentic OS\nYour personal phone assistant that runs entirely on-device.\nLet's set up permissions so I can help you.",
-                Icons.Default.Mic,
-            ),
-            OnboardingStep(
-                1, "communication", "Communication",
-                "Calls, SMS & Contacts\nSend texts, make calls, read messages, and auto-reply to missed calls.",
-                Icons.Default.Phone,
-            ),
-            OnboardingStep(
-                2, "location", "Location",
-                "Location Triggers\nAutomate actions when you arrive at work, leave home, or enter geofences.",
-                Icons.Default.LocationOn,
-            ),
-            OnboardingStep(
-                3, "media", "Media & Files",
-                "Photos, Music & Backups\nPlay music, backup photos automatically, and control media playback.",
-                Icons.Default.Photo,
-            ),
-            OnboardingStep(
-                4, "system", "System",
-                "Alarms, WiFi, Bluetooth & More\nSet alarms, toggle system settings, get notifications, and use voice commands.",
-                Icons.Default.Settings,
-            ),
-            OnboardingStep(
-                5, "special", "Special Access",
-                "Accessibility & Notifications\nRequired for screen reading, auto-reply, " +
-                    "and notification monitoring.\nThese need manual enable in Settings.",
-                Icons.Default.Lock,
-            ),
-            OnboardingStep(
-                6, "ready", "Ready",
-                "You're All Set!\nAgentic OS is ready.\nTap the mic button or say the wake word to start.",
-                Icons.Default.CheckCircle,
-            ),
-        )
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -270,54 +230,61 @@ class MainActivity : ComponentActivity() {
         lbm.registerReceiver(serviceStatusReceiver, filter)
 
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(),
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    Scaffold(
-                        topBar = {
-                            TopAppBar(
-                                title = { Text(if (setupCompleted) "Agentic OS" else "Agentic OS Setup") },
-                            )
-                        },
-                    ) { padding ->
+            AgenticTheme {
+                Scaffold(
+                    topBar = {
                         if (setupCompleted) {
-                            HomeAssistantScreen(
-                                modifier = Modifier.padding(padding),
-                                agentStatus = agentStatus,
-                                hotwordOn = hotwordOn,
-                                lastResponse = lastResponse,
-                                awaitingConfirmation = awaitingConfirmation,
-                                pendingToolCall = pendingToolCall,
-                                onMic = { toggleListening() },
-                                onToggleHotword = { sendServiceAction(AgentForegroundService.ACTION_TOGGLE_HOTWORD) },
-                                onSendText = { text -> sendTextCommand(text) },
-                                onStopService = { stopAssistantService() },
-                                onRedoSetup = { resetSetup() },
-                                onConfirm = { sendServiceAction(AgentForegroundService.ACTION_CONFIRM_TOOL) },
-                                onDeny = { sendServiceAction(AgentForegroundService.ACTION_DENY_TOOL) },
+                            TopAppBar(
+                                title = { Text("Agentic OS") },
+                                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
                             )
                         } else {
-                            OnboardingScreen(
-                                modifier = Modifier.padding(padding),
-                                currentStep = currentStep,
-                                steps = steps,
-                                permissionStates = permissionStates,
-                                isChecking = isChecking,
-                                onNext = { goToNextStep() },
-                                onPrevious = { goToPreviousStep() },
-                                onRequestPermissions = { requestRuntimePermissions() },
-                                onOpenAccessibility = { openAccessibilitySettings() },
-                                onOpenNotificationListener = { openNotificationListenerSettings() },
-                                onOpenUsageStats = { openUsageStatsSettings() },
-                                onOpenOverlay = { openOverlaySettings() },
-                                onOpenExactAlarm = { openExactAlarmSettings() },
-                                onStartAssistant = { startAssistant() },
+                            TopAppBar(
+                                title = { Text("Agentic OS Setup") },
+                                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
                             )
                         }
+                    },
+                ) { padding ->
+                    if (setupCompleted) {
+                        HomeAssistantScreen(
+                            modifier = Modifier.padding(padding),
+                            agentStatus = agentStatus,
+                            hotwordOn = hotwordOn,
+                            lastResponse = lastResponse,
+                            awaitingConfirmation = awaitingConfirmation,
+                            pendingToolCall = pendingToolCall,
+                            onMic = { toggleListening() },
+                            onToggleHotword = { sendServiceAction(AgentForegroundService.ACTION_TOGGLE_HOTWORD) },
+                            onSendText = { text -> sendTextCommand(text) },
+                            onStopService = { stopAssistantService() },
+                            onRedoSetup = { resetSetup() },
+                            onConfirm = { sendServiceAction(AgentForegroundService.ACTION_CONFIRM_TOOL) },
+                            onDeny = { sendServiceAction(AgentForegroundService.ACTION_DENY_TOOL) },
+                        )
+                    } else {
+                        OnboardingScreen(
+                            modifier = Modifier.padding(padding),
+                            currentStep = currentStep,
+                            steps = OnboardingSteps,
+                            permissionStates = permissionStates,
+                            isChecking = isChecking,
+                            onNext = { goToNextStep() },
+                            onPrevious = { goToPreviousStep() },
+                            onRequestPermissions = { requestRuntimePermissions() },
+                            onOpenAccessibility = { openAccessibilitySettings() },
+                            onOpenNotificationListener = { openNotificationListenerSettings() },
+                            onOpenUsageStats = { openUsageStatsSettings() },
+                            onOpenOverlay = { openOverlaySettings() },
+                            onOpenExactAlarm = { openExactAlarmSettings() },
+                            onStartAssistant = { startAssistant() },
+                        )
                     }
                 }
             }
@@ -327,7 +294,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goToNextStep() {
-        if (currentStep < steps.lastIndex) {
+        if (currentStep < OnboardingSteps.lastIndex) {
             currentStep++
             if (currentStep == 1) {
                 requestRuntimePermissionsForGroup(communicationPermissions)
@@ -503,434 +470,5 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { lbm.unregisterReceiver(serviceStatusReceiver) }
         super.onDestroy()
-    }
-}
-
-// ===== DATA CLASS =====
-
-data class OnboardingStep(
-    val index: Int,
-    val key: String,
-    val title: String,
-    val description: String,
-    val icon: ImageVector,
-)
-
-// ===== COMPOSABLES =====
-
-@Composable
-fun OnboardingScreen(
-    modifier: Modifier,
-    currentStep: Int,
-    steps: List<OnboardingStep>,
-    permissionStates: Map<String, Boolean>,
-    isChecking: Boolean,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
-    onRequestPermissions: () -> Unit,
-    onOpenAccessibility: () -> Unit,
-    onOpenNotificationListener: () -> Unit,
-    onOpenUsageStats: () -> Unit,
-    onOpenOverlay: () -> Unit,
-    onOpenExactAlarm: () -> Unit,
-    onStartAssistant: () -> Unit,
-) {
-    val step = steps[currentStep]
-    val scrollState = rememberScrollState()
-
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Progress indicator
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            steps.forEachIndexed { index, s ->
-                val isActive = index <= currentStep
-                Box(
-                    modifier =
-                        Modifier
-                            .size(40.dp)
-                            .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                    if (index < currentStep) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = color)
-                    } else if (index == currentStep) {
-                        Text("${index + 1}", color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    } else {
-                        Text("${index + 1}", color = color, fontWeight = FontWeight.Normal, fontSize = 18.sp)
-                    }
-                }
-            }
-        }
-
-        // Step content
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(step.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
-                Spacer(modifier = Modifier.padding(top = 16.dp))
-                Text(step.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.padding(top = 8.dp))
-                Text(step.description, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-
-                // Permission checklist for steps 1-4
-                if (step.index in 1..4) {
-                    Spacer(modifier = Modifier.padding(top = 16.dp))
-                    PermissionChecklist(
-                        stepIndex = step.index,
-                        permissionStates = permissionStates,
-                        isChecking = isChecking,
-                        onRequest = onRequestPermissions,
-                    )
-                }
-
-                // Special permissions for step 5
-                if (step.index == 5) {
-                    Spacer(modifier = Modifier.padding(top = 16.dp))
-                    SpecialPermissionChecklist(
-                        permissionStates = permissionStates,
-                        onOpenAccessibility = onOpenAccessibility,
-                        onOpenNotificationListener = onOpenNotificationListener,
-                        onOpenUsageStats = onOpenUsageStats,
-                        onOpenOverlay = onOpenOverlay,
-                        onOpenExactAlarm = onOpenExactAlarm,
-                    )
-                }
-            }
-        }
-
-        // Navigation buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (currentStep > 0) {
-                TextButton(onClick = onPrevious) { Text("Back") }
-            } else {
-                Box(modifier = Modifier.weight(1f))
-            }
-
-            if (currentStep < steps.lastIndex) {
-                Button(onClick = onNext) {
-                    Text(if (currentStep == steps.lastIndex - 1) "Finish" else "Next")
-                }
-            } else {
-                Button(onClick = onStartAssistant) {
-                    Text("Start Assistant")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun PermissionChecklist(
-    stepIndex: Int,
-    permissionStates: Map<String, Boolean>,
-    isChecking: Boolean,
-    onRequest: () -> Unit,
-) {
-    val perms =
-        when (stepIndex) {
-            1 ->
-                arrayOf(
-                    Manifest.permission.SEND_SMS to "Send SMS",
-                    Manifest.permission.READ_SMS to "Read SMS",
-                    Manifest.permission.CALL_PHONE to "Make Calls",
-                    Manifest.permission.READ_CALL_LOG to "Read Call Log",
-                    Manifest.permission.READ_CONTACTS to "Read Contacts",
-                )
-            2 ->
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION to "Precise Location",
-                    Manifest.permission.ACCESS_BACKGROUND_LOCATION to "Background Location",
-                )
-            3 ->
-                when {
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
-                        arrayOf(
-                            Manifest.permission.READ_EXTERNAL_STORAGE to "Read Media",
-                            Manifest.permission.MEDIA_CONTENT_CONTROL to "Control Media",
-                        )
-                    else ->
-                        arrayOf(
-                            Manifest.permission.MEDIA_CONTENT_CONTROL to "Control Media",
-                        )
-                }
-            4 ->
-                arrayOf(
-                    Manifest.permission.CHANGE_WIFI_STATE to "Toggle WiFi",
-                    Manifest.permission.ACCESS_WIFI_STATE to "WiFi State",
-                    Manifest.permission.BLUETOOTH_ADMIN to "Bluetooth Admin",
-                    Manifest.permission.BLUETOOTH_CONNECT to "Bluetooth Connect",
-                    Manifest.permission.ACCESS_NOTIFICATION_POLICY to "Notification Policy",
-                    Manifest.permission.RECORD_AUDIO to "Microphone",
-                    Manifest.permission.SCHEDULE_EXACT_ALARM to "Exact Alarms",
-                    Manifest.permission.POST_NOTIFICATIONS to "Send Notifications",
-                )
-            else -> emptyArray<Pair<String, String>>()
-        }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        perms.forEach { (perm, label) ->
-            val granted = permissionStates[perm] == true
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, fontSize = 14.sp)
-                if (isChecking) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                } else {
-                    Checkbox(
-                        checked = granted,
-                        // Read-only; permission is requested via the button
-                        onCheckedChange = null,
-                        colors =
-                            CheckboxDefaults.colors(
-                                checkedColor = MaterialTheme.colorScheme.primary,
-                            ),
-                    )
-                }
-            }
-        }
-
-        if (perms.isNotEmpty()) {
-            Button(onClick = onRequest, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text(if (perms.any { permissionStates[it.first] != true }) "Grant Permissions" else "All Granted ✓")
-            }
-        }
-    }
-}
-
-@Composable
-fun SpecialPermissionChecklist(
-    permissionStates: Map<String, Boolean>,
-    onOpenAccessibility: () -> Unit,
-    onOpenNotificationListener: () -> Unit,
-    onOpenUsageStats: () -> Unit,
-    onOpenOverlay: () -> Unit,
-    onOpenExactAlarm: () -> Unit,
-) {
-    val items =
-        listOf(
-            SpecialItem("accessibility", "Accessibility Service", "Read screen & tap buttons", onOpenAccessibility),
-            SpecialItem("notification_listener", "Notification Access", "Auto-reply to calls & read alerts", onOpenNotificationListener),
-            SpecialItem("usage_stats", "Usage Stats", "Learn your app patterns", onOpenUsageStats),
-            SpecialItem("overlay", "Display Over Apps", "Floating mic button", onOpenOverlay),
-            SpecialItem("exact_alarm", "Exact Alarms", "Precise alarm timing", onOpenExactAlarm),
-        )
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items.forEach { item ->
-            val granted = permissionStates[item.key] == true
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors =
-                    CardDefaults.cardColors(
-                        containerColor =
-                            if (granted) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                    ),
-            ) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(item.title, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-                        Text(item.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (granted) {
-                        Icon(Icons.Default.Check, contentDescription = "Granted", tint = MaterialTheme.colorScheme.primary)
-                    } else {
-                        Button(onClick = item.onClick) { Text("Enable") }
-                    }
-                }
-            }
-        }
-    }
-}
-
-data class SpecialItem(
-    val key: String,
-    val title: String,
-    val description: String,
-    val onClick: () -> Unit,
-)
-
-/**
- * Post-onboarding home screen: the mic button, wake-word toggle, text command
- * input and live status the onboarding "ready" step promises the user.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HomeAssistantScreen(
-    modifier: Modifier,
-    agentStatus: String,
-    hotwordOn: Boolean,
-    lastResponse: String,
-    awaitingConfirmation: Boolean = false,
-    pendingToolCall: com.agenticos.agent.models.ToolCall? = null,
-    onMic: () -> Unit,
-    onToggleHotword: () -> Unit,
-    onSendText: (String) -> Unit,
-    onStopService: () -> Unit,
-    onRedoSetup: () -> Unit,
-    onConfirm: () -> Unit = {},
-    onDeny: () -> Unit = {},
-) {
-    var commandText by remember { mutableStateOf("") }
-
-    val listening = agentStatus == "listening"
-
-    // Confirmation dialog for tools requiring user approval
-    if (awaitingConfirmation && pendingToolCall != null) {
-        val toolName = pendingToolCall?.tool ?: "unknown"
-        val confirmTooltip = "Tool: $toolName\nTap Confirm to execute."
-        AlertDialog(
-            onDismissRequest = onDeny,
-            title = { Text("Confirm Action") },
-            text = { Text(confirmTooltip) },
-            confirmButton = {
-                TextButton(onClick = onConfirm) { Text("Confirm") }
-            },
-            dismissButton = {
-                TextButton(onClick = onDeny) { Text("Cancel") }
-            },
-        )
-    }
-    val statusText =
-        when (agentStatus) {
-            "listening" -> "Listening… speak your command"
-            "thinking" -> "Thinking…"
-            "stopped" -> "Assistant stopped"
-            "starting" -> "Starting the assistant…"
-            "ready" -> "Ready — tap the mic or say the wake word"
-            else -> "Connecting to the assistant…"
-        }
-
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            statusText,
-            fontSize = 18.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                onClick = onMic,
-                shape = CircleShape,
-                color = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(120.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.Mic,
-                        contentDescription = if (listening) "Stop listening" else "Start listening",
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            OutlinedButton(onClick = onToggleHotword, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Mic, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (hotwordOn) "Wake word: On" else "Wake word: Off")
-            }
-            OutlinedButton(onClick = onStopService, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Stop, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Stop")
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = commandText,
-                onValueChange = { commandText = it },
-                placeholder = { Text("Type a command…") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            FilledTonalButton(
-                onClick = {
-                    onSendText(commandText)
-                    commandText = ""
-                },
-                enabled = commandText.isNotBlank(),
-            ) {
-                Text("Send")
-            }
-        }
-
-        if (lastResponse.isNotBlank()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Agent",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(lastResponse, fontSize = 15.sp)
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onRedoSetup) { Text("Redo setup") }
-        }
     }
 }
